@@ -1,9 +1,11 @@
-export const STARTER_FILES: {
+export type StarterFile = {
   id: string;
   agent: 'claude' | 'codex' | 'cursor' | 'custom';
   label: string;
   toml: string;
-}[] = [
+};
+
+export const STARTER_FILES: StarterFile[] = [
   {
     id: 'claude-edit',
     agent: 'claude',
@@ -35,17 +37,20 @@ args  = ["--dangerously-skip-permissions"]
 `,
   },
   {
-    id: 'codex-auto',
+    id: 'codex-sandbox',
     agent: 'codex',
-    label: 'Workspace write, no approvals',
+    label: 'Workspace sandbox, SpecX tools allowed',
     toml: `# SpecX runner config. Save as .specx/runner.toml in your project.
 # First check your agent can use SpecX from that folder: npx specx-cli runner test
 # Then start the runner: npx specx-cli runner
 # Optional: name = "…", labels = ["…"], cwd = ".", timeout_minutes = 120
 
-# codex — "Workspace write, no approvals"
+# codex — "Workspace sandbox, SpecX tools allowed"
+# The -c setting lets Codex use the SpecX plugin's tools without asking; nothing else changes.
+# For a server you added yourself as "specx", use mcp_servers.specx instead of
+# plugins.specx@redoxsoft.mcp_servers.specx.
 agent = "codex"
-args  = ["--full-auto"]
+args  = ["--sandbox", "workspace-write", "-c", 'plugins.specx@redoxsoft.mcp_servers.specx.default_tools_approval_mode="approve"']
 `,
   },
   {

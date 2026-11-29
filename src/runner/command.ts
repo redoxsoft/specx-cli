@@ -4,6 +4,7 @@ import type { Ctx } from '../core/context.js';
 import { runAgentTest } from './agent-test.js';
 import { ConfigError, ConfigMissingError } from './config.js';
 import { bindConsole, out, redactSecrets, setVerbose } from './console.js';
+import { offerToCreateConfig } from './create-config.js';
 import { logout, start } from './start.js';
 import { STARTER_FILES } from './templates.js';
 import { RUNNER_VERSION } from './version.js';
@@ -96,26 +97,42 @@ async function dispatchRunner(args: string[], ctx: Ctx, io: IO): Promise<number>
 
   const server = typeof values.server === 'string' ? values.server : 'https://specx.redoxsoft.com';
 
+  const isTest = positionals[0] === 'test';
+  const file = isTest ? positionals[1] : positionals[0];
+  const run = (): Promise<number> =>
+    isTest
+      ? runAgentTest(ctx, { file, verbose: isVerbose })
+      : start(ctx, { file, server, verbose: isVerbose });
+
   try {
     if (positionals[0] === 'logout') {
       await logout(ctx, { server });
       return 0;
-    } else if (positionals[0] === 'test') {
-      return await runAgentTest(ctx, { file: positionals[1], verbose: isVerbose });
-    } else {
-      const file = positionals[0];
-      return await start(ctx, {
-        file,
-        server,
-        verbose: isVerbose,
-      });
+    }
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof ConfigMissingError)) throw err;
+      const result = await offerToCreateConfig(ctx, io, err.filePath);
+      if (result === 'not-offered') throw err;
+      // The command that was asked for continues with the new file.
+      return result === 'created' ? await run() : 1;
     }
   } catch (err) {
+    if (err instanceof Error && err.name === 'ExitPromptError') {
+      out.line('Cancelled.');
+      return 130;
+    }
     if (err instanceof ConfigMissingError) {
+      if (!err.filePath.endsWith('.toml')) {
+        out.error(`Unknown command or config file: ${err.filePath}`);
+        out.line('A config file ends in .toml. See: npx specx-cli runner --help');
+        return 1;
+      }
       const claudeEdit = STARTER_FILES.find((f) => f.id === 'claude-edit')?.toml ?? '';
       out.line(`No ${err.filePath} here.\n`);
       out.line(claudeEdit);
-      out.line('Save it as .specx/runner.toml. For other agents, see SpecX → Settings → External agents → Runners.');
+      out.line(`Save it as ${err.filePath}. For other agents, see SpecX → Settings → External agents → Runners.`);
       out.line('Then check your agent can use SpecX from this folder: npx specx-cli runner test');
       out.line('and start the runner: npx specx-cli runner');
       return 1;

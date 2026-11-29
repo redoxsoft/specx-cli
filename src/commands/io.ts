@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { styleText } from 'node:util';
-import { checkbox, confirm } from '@inquirer/prompts';
+import { checkbox, confirm, select } from '@inquirer/prompts';
 import { ALL_AGENTS } from '../agents/index.js';
 import type { Ctx } from '../core/context.js';
 
@@ -23,11 +23,18 @@ export interface ConfirmOptions {
   default?: boolean;
 }
 
+export interface SelectOptions<T> {
+  message: string;
+  choices: readonly { name: string; value: T }[];
+}
+
 export interface IO {
   out(text: string): void;
   err(text: string): void;
   checkbox<T extends string = string>(opts: CheckboxOptions<T>): Promise<T[]>;
   confirm(opts: ConfirmOptions): Promise<boolean>;
+  /** Pick one. The first choice is the default. */
+  select<T extends string = string>(opts: SelectOptions<T>): Promise<T>;
 }
 
 export interface CommandOptions {
@@ -117,6 +124,13 @@ export function realIo(): IO {
         message: opts.message,
         default: opts.default,
       });
+    },
+    async select<T extends string = string>(opts: SelectOptions<T>): Promise<T> {
+      const result: string = await select<string>({
+        message: opts.message,
+        choices: opts.choices.map((c) => ({ name: c.name, value: c.value })),
+      });
+      return result as T;
     },
   };
 }

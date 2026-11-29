@@ -4,14 +4,7 @@ import type { IO } from '../commands/io.js';
 import type { Ctx } from '../core/context.js';
 import { runAgentTest } from './agent-test.js';
 import { bindConsole } from './console.js';
-import { STARTER_FILES } from './templates.js';
-
-/** specx-cli installer ids → runner agent keys. Only these agents can be run by a runner. */
-const RUNNER_AGENTS: { installerId: string; agent: 'claude' | 'codex' | 'cursor'; name: string }[] = [
-  { installerId: 'claude-code', agent: 'claude', name: 'Claude Code' },
-  { installerId: 'codex', agent: 'codex', name: 'Codex' },
-  { installerId: 'cursor', agent: 'cursor', name: 'Cursor' },
-];
+import { chooseStarter, RUNNER_AGENTS } from './create-config.js';
 
 const RUNNERS_DOCS_URL = 'https://specx.redoxsoft.com/docs/runners';
 
@@ -40,30 +33,9 @@ export async function offerRunnerSetup(ctx: Ctx, io: IO, opts: RunnerOfferOption
     });
     if (!wanted) return;
 
-    let chosen = candidates.length === 1 ? candidates[0] : undefined;
-    if (!chosen) {
-      for (const candidate of candidates) {
-        if (await io.confirm({ message: `Use ${candidate.name} for the runner?`, default: true })) {
-          chosen = candidate;
-          break;
-        }
-      }
-    }
-    if (!chosen) return;
-
-    const presets = STARTER_FILES.filter((f) => f.agent === chosen.agent);
-    let preset = presets[0];
-    if (presets.length > 1) {
-      const skipAll = await io.confirm({
-        message: `Let ${chosen.name} run any command without asking? No = it may edit files and use SpecX and git only.`,
-        default: false,
-      });
-      if (skipAll) {
-        preset = presets[1];
-        io.out('  Pipelines written by other workspace members will run with these permissions too.');
-      }
-    }
-    if (!preset) return;
+    const picked = await chooseStarter(io, candidates);
+    if (!picked) return;
+    const { starter, name } = picked;
 
     const configPath = path.join(ctx.cwd, '.specx', 'runner.toml');
     const shownPath = path.join('.specx', 'runner.toml');
@@ -74,19 +46,19 @@ export async function offerRunnerSetup(ctx: Ctx, io: IO, opts: RunnerOfferOption
     }
     if (write) {
       fs.mkdirSync(path.dirname(configPath), { recursive: true });
-      fs.writeFileSync(configPath, preset.toml);
-      io.out(`  Saved ${shownPath} for ${chosen.name}. It's a personal file: keep .specx/ out of git.`);
+      fs.writeFileSync(configPath, starter.toml);
+      io.out(`  Saved ${shownPath} for ${name}. It's a personal file: keep .specx/ out of git.`);
     }
 
     io.out('');
     io.out('Before starting the runner:');
-    io.out(`  1. Open ${chosen.name} in this folder and sign in to SpecX, if you haven't yet.`);
+    io.out(`  1. Open ${name} in this folder and sign in to SpecX, if you haven't yet.`);
     io.out('  2. Check it can use SpecX from here: npx specx-cli runner test');
     io.out('  3. Start the runner: npx specx-cli runner');
     io.out(`  More: ${RUNNERS_DOCS_URL}`);
 
     const checkNow = await io.confirm({
-      message: `Run the check now? It only passes once ${chosen.name} is signed in to SpecX.`,
+      message: `Run the check now? It only passes once ${name} is signed in to SpecX.`,
       default: false,
     });
     if (checkNow) {

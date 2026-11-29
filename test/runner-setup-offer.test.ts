@@ -32,6 +32,10 @@ function recordingIo(inner: FakeIo, prompts: string[]): FakeIo {
       prompts.push(opts.message);
       return inner.confirm(opts);
     },
+    select(opts) {
+      prompts.push(opts.message);
+      return inner.select(opts);
+    },
   };
 }
 
@@ -40,7 +44,7 @@ function runnerToml(cwd: string): string {
 }
 
 const OFFER = 'Also run pipelines from SpecX on this computer? This saves a runner config in this folder; you start the runner yourself.';
-const SKIP_ALL = 'Let Claude Code run any command without asking? No = it may edit files and use SpecX and git only.';
+const PERMISSIONS = 'What may Claude Code do without asking?';
 const CHECK = 'Run the check now? It only passes once Claude Code is signed in to SpecX.';
 
 function linuxCtx(t: TestContext, cwd: string): FakeCtx {
@@ -62,18 +66,18 @@ test('runner setup: declining the offer writes no file', async (t) => {
   assert.equal(io.errText, '');
 });
 
-test('runner setup: accepting Claude Code and declining skip-all writes the claude-edit starter', async (t) => {
+test('runner setup: accepting Claude Code and choosing edit-only writes the claude-edit starter', async (t) => {
   const cwd = tempProject(t);
   const ctx = linuxCtx(t, cwd);
   const guard = armProcessGuards(ctx);
   const prompts: string[] = [];
-  const io = recordingIo(fakeIo({ confirmAnswers: [true, false, false] }, t), prompts);
+  const io = recordingIo(fakeIo({ confirmAnswers: [true, false], selectAnswers: ['claude-edit'] }, t), prompts);
   const claudeEdit = STARTER_FILES.find((file) => file.id === 'claude-edit');
   assert.ok(claudeEdit);
 
   await offerRunnerSetup(ctx, io, { readyAgentIds: ['claude-code'], yes: false, dryRun: false });
 
-  assert.deepEqual(prompts, [OFFER, SKIP_ALL, CHECK]);
+  assert.deepEqual(prompts, [OFFER, PERMISSIONS, CHECK]);
   assert.equal(fs.readFileSync(runnerToml(cwd), 'utf8'), claudeEdit.toml);
   assert.ok(io.outLines.includes('  1. Open Claude Code in this folder and sign in to SpecX, if you haven\'t yet.'));
   assert.ok(io.outLines.includes('  2. Check it can use SpecX from here: npx specx-cli runner test'));
@@ -93,13 +97,13 @@ test('runner setup: keeping an existing file leaves it unchanged', async (t) => 
   const guard = armProcessGuards(ctx);
   const prompts: string[] = [];
   const shown = path.join('.specx', 'runner.toml');
-  const io = recordingIo(fakeIo({ confirmAnswers: [true, false, false, false] }, t), prompts);
+  const io = recordingIo(fakeIo({ confirmAnswers: [true, false, false], selectAnswers: ['claude-edit'] }, t), prompts);
 
   await offerRunnerSetup(ctx, io, { readyAgentIds: ['claude-code'], yes: false, dryRun: false });
 
   assert.deepEqual(prompts, [
     OFFER,
-    SKIP_ALL,
+    PERMISSIONS,
     `${shown} already exists here. Replace it?`,
     CHECK,
   ]);

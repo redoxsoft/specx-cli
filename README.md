@@ -48,7 +48,7 @@ A runner lets you start pipelines from the SpecX web app and have them run on yo
    npx specx-cli@latest init
    ```
    Then open the agent once and sign in to SpecX when it asks. The runner only starts your agent; the agent itself needs SpecX over MCP. Steps 2 to 4 happen in each project you run a runner in.
-2. **Save a config file** as `.specx/runner.toml` in the project. Get a starter file from SpecX → Settings → External agents → **Runners**, or write one (see [Configuration](#configuration)).
+2. **Create a config file**, `.specx/runner.toml` in the project. The commands below offer to create it when it's missing: they ask which agent to use and what it may do. You can also download a starter file from SpecX → Settings → External agents → **Runners**, or write one (see [Configuration](#configuration)).
 3. **In the project, check the agent can use SpecX from there:**
    ```bash
    npx specx-cli@latest runner test
@@ -100,7 +100,8 @@ The runner never adds permission flags. The agent can do exactly what your `args
 A headless agent can't answer permission prompts, so it must be allowed to call SpecX's tools up front:
 
 - **Claude Code** with `--permission-mode acceptEdits` needs `--allowedTools "mcp__plugin_specx_specx__*" "mcp__specx__*"`. The first pattern matches the SpecX plugin, the second a server added with `claude mcp add specx`; keep both. `--dangerously-skip-permissions` needs neither.
-- **Codex** `--full-auto` and **Cursor** `--force` allow tool calls without prompts.
+- **Codex** with `--sandbox workspace-write` alone refuses SpecX tools marked destructive (document updates, run context), because nobody can approve them. Allow just SpecX's tools with `"-c", 'plugins.specx@redoxsoft.mcp_servers.specx.default_tools_approval_mode="approve"'` (no quotes around the plugin name: Codex ignores the setting with them; for a server you added yourself as `specx`: `mcp_servers.specx.default_tools_approval_mode="approve"`). Everything else stays sandboxed. `runner test` calls a read-only tool, so it passes either way. Codex also refuses to run outside a git folder.
+- **Cursor** `--force` runs commands and tools without prompts.
 
 `specx-cli runner test` tells you whether your flags are enough.
 

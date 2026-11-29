@@ -3,7 +3,7 @@ import readline from 'node:readline';
 import type { Ctx } from '../core/context.js';
 import { buildInvocation, checkAgentConfig, describeCommand } from './agents/index.js';
 import { loadConfig } from './config.js';
-import { dim, out, setVerbose } from './console.js';
+import { dim, out, redactSecrets, setVerbose } from './console.js';
 import { formatFolder, signalProcessGroup, spawnAgentProcess } from './jobs.js';
 
 export type TestOptions = {
@@ -19,7 +19,9 @@ const TEST_TIMEOUT_MS = 180_000;
  */
 const TEST_PROMPT = [
   'This is a connection check from specx-cli runner, not a real job.',
-  'Call the SpecX MCP tool workspace_list once, with no arguments, and use no other tools.',
+  'Call the SpecX MCP tool workspace_list once, with no arguments. Change nothing.',
+  // Codex can start its turn before its MCP servers have connected.
+  "SpecX's tools can take a few seconds to appear after you start: if you don't see them, wait 5 seconds and look again, for up to 30 seconds, before you decide they're missing.",
   'If the call works, reply with exactly one line: SPECX_OK <number of workspaces it returned>',
   "If you can't call it (no SpecX tools, a permission prompt or refusal, or SpecX needs you to sign in), reply with exactly one line: SPECX_FAIL <short reason>",
   'Do nothing else.',
@@ -85,6 +87,7 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
   }
 
   let output = '';
+  let firstError: string | undefined;
   let timedOut = false;
   const exitCode = await new Promise<number | null>((resolve) => {
     const child = spawnAgentProcess(ctx, inv.command, inv.args, {
@@ -107,6 +110,7 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
     });
     readline.createInterface({ input: child.stderr }).on('line', (line) => {
       output += line + '\n';
+      if (line.trim() !== '') firstError ??= line.trim();
       out.verbose(`stderr ${line}`);
     });
 
@@ -130,6 +134,13 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
       return 1;
     }
     out.ok(`${name} can use SpecX from this folder (${verdict.workspaces} workspace${verdict.workspaces === 1 ? '' : 's'}).`);
+    const codexMayUpdate = config.args.some(
+      (arg) => arg === '--dangerously-bypass-approvals-and-sandbox' || arg.includes('default_tools_approval_mode'),
+    );
+    if (config.agent === 'codex' && !codexMayUpdate) {
+      // This check calls a read-only tool, so it can't see these refusals.
+      out.warn("Codex refuses SpecX tools marked destructive (document updates, run context) unless your Codex settings approve them.");
+    }
     out.line('Next: npx specx-cli runner' + (opts.file ? ` ${opts.file}` : ''));
     return 0;
   }
@@ -138,7 +149,9 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
   } else if (timedOut) {
     out.error(`${name} didn't finish within ${TEST_TIMEOUT_MS / 60_000} minutes. It may be waiting for a sign-in or a permission prompt.`);
   } else {
-    out.error(`${name} didn't confirm it can use SpecX (exit ${exitCode ?? 'unknown'}). Run with --verbose to see its error output.`);
+    out.error(`${name} didn't confirm it can use SpecX (exit ${exitCode ?? 'unknown'}).`);
+    if (firstError) out.line(`  ${name} said: ${redactSecrets(firstError).slice(0, 300)}`);
+    out.line('  Run with --verbose to see all of its error output.');
   }
   printFixes(name, config.agent, configLabel);
   return 1;

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { afterEach, beforeEach, mock, type TestContext } from 'node:test';
 import { ConfigError, ConfigMissingError, loadConfig, type ResolvedConfig } from '../src/runner/config.js';
+import { STARTER_FILES } from '../src/runner/templates.js';
 import { tempHome } from './helpers.js';
 
 // The default name contains the hostname, which is very long on some CI machines.
@@ -231,4 +232,19 @@ test('runner config: a long hostname shortens the default name instead of failin
   // A name the user wrote is never changed silently.
   const explicit = writeToml(start, 'agent = "claude"\nname = "{host}"\n', 'explicit.toml');
   assertConfigError(() => loadConfig(explicit, start), /name must be at most 64 characters \(got 80\)/);
+});
+
+test('runner config: every starter file is valid', (t: TestContext) => {
+  const start = tempHome(t);
+  for (const starter of STARTER_FILES) {
+    const config = loadConfig(writeToml(start, starter.toml, `${starter.id}.toml`), start);
+    assert.equal(config.kind, starter.agent === 'custom' ? 'custom' : 'builtin', starter.id);
+  }
+  const codex = loadConfig(path.join(start, 'codex-sandbox.toml'), start);
+  assert.deepEqual(codex.args, [
+    '--sandbox',
+    'workspace-write',
+    '-c',
+    'plugins.specx@redoxsoft.mcp_servers.specx.default_tools_approval_mode="approve"',
+  ]);
 });

@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Assets } from '../src/core/assets.js';
 import type { Ctx, Platform, RunResult, Runner } from '../src/core/context.js';
-import type { CheckboxOptions, ConfirmOptions, IO } from '../src/commands/io.js';
+import type { CheckboxOptions, ConfirmOptions, IO, SelectOptions } from '../src/commands/io.js';
 
 export function tempHome(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'specx-test-home-'));
@@ -81,6 +81,7 @@ export function fakeIo(
   options?: {
     checkboxAnswers?: string[][];
     confirmAnswers?: boolean[];
+    selectAnswers?: string[];
   },
   t?: TestContext,
 ): FakeIo {
@@ -88,6 +89,7 @@ export function fakeIo(
   const errLines: string[] = [];
   const checkboxQueue = [...(options?.checkboxAnswers ?? [])];
   const confirmQueue = [...(options?.confirmAnswers ?? [])];
+  const selectQueue = [...(options?.selectAnswers ?? [])];
   const unexpected: string[] = [];
   if (t) {
     // runCli catches assertion errors, so a swallowed prompt must still fail the test.
@@ -128,6 +130,16 @@ export function fakeIo(
         assert.fail(message);
       }
       return answer;
+    },
+    async select<T extends string = string>(opts: SelectOptions<T>): Promise<T> {
+      const answer = selectQueue.shift();
+      const choice = opts.choices.find((c) => c.value === answer);
+      if (choice === undefined) {
+        const message = `fakeIo: unexpected select prompt "${opts.message}" (answer: ${answer})`;
+        unexpected.push(message);
+        assert.fail(message);
+      }
+      return choice.value;
     },
     setCheckboxAnswers(answers: string[][]): void {
       checkboxQueue.push(...answers);

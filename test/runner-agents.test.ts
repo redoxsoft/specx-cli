@@ -45,14 +45,14 @@ test('runner agents: codex invocation puts the prompt on stdin', () => {
   const invocation = buildInvocation(
     config({
       agent: 'codex',
-      args: ['--full-auto'],
+      args: ['--sandbox=workspace-write'],
       agentLabel: 'Codex',
       commandName: 'codex',
     }),
     prompt,
   );
   assert.equal(invocation.command, 'codex');
-  assert.deepEqual(invocation.args, ['exec', '--json', '--full-auto', '-']);
+  assert.deepEqual(invocation.args, ['exec', '--json', '--sandbox=workspace-write', '-']);
   assert.equal(invocation.stdin, prompt);
 });
 
@@ -175,7 +175,7 @@ test('runner agents: an executable file on the fake PATH is accepted', (t) => {
   checkAgentConfig(ctx, config({ args: ['--permission-mode', 'acceptEdits'] }));
   checkAgentConfig(ctx, config({
     agent: 'codex',
-    args: ['--full-auto'],
+    args: ['--sandbox=workspace-write'],
     agentLabel: 'Codex',
     commandName: 'codex',
   }));
