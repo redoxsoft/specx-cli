@@ -231,7 +231,9 @@ export function makeAgentExecutable(
   name: string,
   platform: Platform = process.platform === 'win32' ? 'win32' : 'linux',
 ): string {
-  const fileName = platform === 'win32' ? `${name}.cmd` : name;
+  // Upper case, like PATHEXT: findExecutable returns the PATHEXT spelling (`claude.CMD`), and tests
+  // use this path as the fake runner's key, which is compared case-sensitively.
+  const fileName = platform === 'win32' ? `${name}.CMD` : name;
   const filePath = path.join(binDir, fileName);
   fs.writeFileSync(filePath, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   try {

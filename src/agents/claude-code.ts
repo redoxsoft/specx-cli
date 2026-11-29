@@ -8,6 +8,8 @@ import { commandError, parseJson } from './command-output.js';
 import type { Agent, AgentStatus, Detection } from './types.js';
 
 const LIST_TIMEOUT_MS = 30_000;
+// A CLI without the `plugin` commands exits non-zero; the usual cause is an old version.
+const CLAUDE_OUTDATED_HINT = 'if Claude Code is out of date, update it and run again';
 
 interface ClaudePluginItem {
   id: string;
@@ -53,7 +55,7 @@ async function listClaudePlugins(
   executable: string,
 ): Promise<{ ok: true; plugins: ClaudePluginItem[] } | { ok: false; error: string }> {
   const res = await ctx.run(executable, ['plugin', 'list', '--json'], { timeoutMs: LIST_TIMEOUT_MS });
-  const failed = commandError('claude plugin list --json', res);
+  const failed = commandError('claude plugin list --json', res, CLAUDE_OUTDATED_HINT);
   if (failed) return { ok: false, error: failed };
   const plugins = parseClaudePlugins(res.stdout);
   if (plugins === null) {
@@ -91,7 +93,7 @@ async function listClaudeMarketplaces(
   executable: string,
 ): Promise<{ ok: true; marketplaces: ClaudeMarketplaceItem[] } | { ok: false; error: string }> {
   const res = await ctx.run(executable, ['plugin', 'marketplace', 'list', '--json'], { timeoutMs: LIST_TIMEOUT_MS });
-  const failed = commandError('claude plugin marketplace list --json', res);
+  const failed = commandError('claude plugin marketplace list --json', res, CLAUDE_OUTDATED_HINT);
   if (failed) return { ok: false, error: failed };
   const marketplaces = parseClaudeMarketplaces(res.stdout);
   if (marketplaces === null) {

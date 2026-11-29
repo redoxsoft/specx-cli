@@ -1,6 +1,23 @@
+import type { ChildProcessByStdio } from 'node:child_process';
 import os from 'node:os';
 import process from 'node:process';
-import { createRunner } from './run.js';
+import type { Readable, Writable } from 'node:stream';
+import { createRunner, killProcessGroup, spawnAgent } from './run.js';
+
+/** Child of `spawnAgent`: stdin, stdout and stderr are all pipes. */
+export type AgentChild = ChildProcessByStdio<Writable, Readable, Readable>;
+
+export type SpawnAgent = (
+  command: string,
+  args: readonly string[],
+  opts: { cwd: string; env: NodeJS.ProcessEnv; detached: true },
+) => AgentChild;
+
+/**
+ * Signal the process group of `pid` (negative pid). Returns a warning when the
+ * signal could not be delivered. ESRCH (the group is already gone) is not a warning.
+ */
+export type KillProcessGroup = (pid: number, signal: NodeJS.Signals) => string | undefined;
 
 export type Platform = 'darwin' | 'linux' | 'win32';
 
@@ -27,6 +44,8 @@ export interface Ctx {
   fetch: typeof fetch;    // real: globalThis.fetch; tests: a fake
   now: () => Date;
   isTTY: boolean;
+  spawnAgent?: SpawnAgent;
+  killProcessGroup?: KillProcessGroup;
 }
 
 export function realCtx(): Ctx {
@@ -45,5 +64,7 @@ export function realCtx(): Ctx {
     fetch: globalThis.fetch,
     now: () => new Date(),
     isTTY: Boolean(process.stdout.isTTY),
+    spawnAgent,
+    killProcessGroup,
   };
 }

@@ -8,6 +8,8 @@ import { commandError, parseJson } from './command-output.js';
 import type { Agent, AgentStatus, Detection } from './types.js';
 
 const LIST_TIMEOUT_MS = 30_000;
+// A CLI without the `plugin` commands exits non-zero; the usual cause is an old version.
+const CODEX_OUTDATED_HINT = 'if Codex is out of date, update it and run again';
 
 interface CodexPluginItem {
   pluginId: string;
@@ -57,7 +59,7 @@ async function listCodexPlugins(
   const args = ['plugin', 'list', '--marketplace', marketplaceName, '--json'];
   const label = `codex ${args.join(' ')}`;
   const res = await ctx.run(executable, args, { timeoutMs: LIST_TIMEOUT_MS });
-  const failed = commandError(label, res);
+  const failed = commandError(label, res, CODEX_OUTDATED_HINT);
   if (failed) return { ok: false, error: failed };
   const plugins = parseCodexPlugins(res.stdout);
   if (plugins === null) {
@@ -72,7 +74,7 @@ async function hasCodexMarketplace(
   marketplaceName: string,
 ): Promise<{ ok: true; present: boolean } | { ok: false; error: string }> {
   const res = await ctx.run(executable, ['plugin', 'marketplace', 'list'], { timeoutMs: LIST_TIMEOUT_MS });
-  const failed = commandError('codex plugin marketplace list', res);
+  const failed = commandError('codex plugin marketplace list', res, CODEX_OUTDATED_HINT);
   if (failed) return { ok: false, error: failed };
   return { ok: true, present: marketplaceListed(res.stdout, marketplaceName) };
 }

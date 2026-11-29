@@ -277,3 +277,19 @@ test('antigravity: with-url-secret.json -> secret not leaked in status or plan',
     }
   }
 });
+
+for (const marker of ['config', 'antigravity', 'antigravity-cli']) {
+  test(`antigravity: ~/.gemini/${marker} alone -> detected`, (t) => {
+    const home = tempHome(t);
+    fs.mkdirSync(path.join(home, '.gemini', marker), { recursive: true });
+    const det = antigravityAgent.detect(fakeCtx({ homeDir: home }, t));
+    assert.equal(det.found, true);
+  });
+}
+
+test('antigravity: ~/.gemini alone (Gemini CLI) -> not detected', (t) => {
+  const home = tempHome(t);
+  fs.mkdirSync(path.join(home, '.gemini'), { recursive: true });
+  const det = antigravityAgent.detect(fakeCtx({ homeDir: home }, t));
+  assert.equal(det.found, false);
+});

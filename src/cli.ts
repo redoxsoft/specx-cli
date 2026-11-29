@@ -13,6 +13,7 @@ import { status } from './commands/status.js';
 import { update } from './commands/update.js';
 import { loadAssets, type Assets } from './core/assets.js';
 import { realCtx, type Ctx } from './core/context.js';
+import { runRunnerCommand } from './runner/command.js';
 
 function reportUnexpected(err: unknown, ctx: Ctx, io: IO): void {
   const raw = err instanceof Error ? err.message : String(err);
@@ -42,6 +43,11 @@ async function dispatchCli(
   io: IO,
   loadedAssets: Assets | undefined,
 ): Promise<number> {
+  // The runner parses its own flags (--server, -v/--verbose). specx-cli's strict parser must not see them.
+  if (args[0] === 'runner') {
+    return runRunnerCommand(args.slice(1), ctx, io);
+  }
+
   const assets = loadedAssets ?? loadAssets();
 
   let values: {
@@ -96,7 +102,7 @@ async function dispatchCli(
   }
 
   // Unknown command
-  if (command && !['init', 'status', 'update', 'remove', 'help'].includes(command)) {
+  if (command && !['init', 'status', 'update', 'remove', 'help', 'runner'].includes(command)) {
     io.err(`Unknown command: ${command}`);
     await help(ctx, assets, {}, io);
     return 2;
@@ -137,6 +143,8 @@ async function dispatchCli(
       return update(ctx, assets, options, io);
     case 'remove':
       return remove(ctx, assets, options, io);
+    case 'runner':
+      return runRunnerCommand(positionals.slice(1), ctx, io);
     default:
       return help(ctx, assets, options, io);
   }

@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import type { Assets } from '../core/assets.js';
 import type { Ctx } from '../core/context.js';
-import { planRemoveProperty, planSetProperty, readJsoncFile, type ParsedFile } from '../core/jsonc-file.js';
+import {
+  planRemoveProperty,
+  planSetProperties,
+  planSetProperty,
+  readJsoncFile,
+  type FileChange,
+  type ParsedFile,
+} from '../core/jsonc-file.js';
 import { isOwnedMcpEntry, isOwnedSkillDir, OWNED_SKILL_NAMES, readSkillMarker } from '../core/ownership.js';
 import type { AgentPlan, Step } from '../core/plan.js';
 import { getPath, isWindowsBinaryUnderWsl } from '../core/platform.js';
@@ -14,7 +21,13 @@ export interface FileAgentConfig {
   name: string;
   aliases: string[];
   executables: readonly string[];
-  homeMarker: (ctx: Ctx) => string;
+  /** Folders whose presence means the agent is set up for this user, without a launcher on PATH. */
+  homeMarkers: (ctx: Ctx) => string[];
+  /**
+   * On WSL, folders that a Remote-WSL server creates on the Linux side. When the only launcher is a
+   * Windows binary, one of these means the agent runs here and reads the Linux config.
+   */
+  wslServerDirs?: (ctx: Ctx) => string[];
   paths: (ctx: Ctx) => { mcpJson: string; skillsDir: string };
   entry: (url: string) => Record<string, unknown>;
   signInHint: string | ((assets: Assets) => string);
@@ -39,6 +52,33 @@ function mcpEntry(
   if (!servers) return { ok: false };
   if (!Object.hasOwn(servers, serverName)) return { ok: true, entry: undefined };
   return { ok: true, entry: servers[serverName] };
+}
+
+/**
+ * Fields a newer SpecX entry has that this existing SpecX entry lacks (e.g. Copilot's `tools`).
+ * Existing fields are never changed: the user may have edited them.
+ */
+function missingFields(entry: unknown, desired: Record<string, unknown>): Record<string, unknown> {
+  const record = plainObject(entry);
+  if (!record) return {};
+  const missing: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(desired)) {
+    if (!Object.hasOwn(record, key)) missing[key] = value;
+  }
+  return missing;
+}
+
+function planBackfill(
+  file: ParsedFile,
+  serverName: string,
+  missing: Record<string, unknown>,
+  summary: string,
+): FileChange {
+  const edits = Object.entries(missing).map(([key, value]) => ({
+    jsonPath: ['mcpServers', serverName, key],
+    value,
+  }));
+  return planSetProperties(file, edits, summary, missing);
 }
 
 function sanitizeUrl(raw: string): string | null {
@@ -103,7 +143,13 @@ export function createFileAgent(config: FileAgentConfig): Agent {
         return { found: true, executable: exe };
       }
       if (windowsExe) {
-        // A binary under /mnt is the Windows agent. Its config lives on the Windows
+        // Remote-WSL runs the agent on the Linux side, where it reads the Linux config,
+        // even though the launcher on PATH is the Windows one.
+        const serverDirs = config.wslServerDirs?.(ctx) ?? [];
+        if (serverDirs.some((dir) => fs.existsSync(dir))) {
+          return { found: true, executable: null };
+        }
+        // Otherwise a binary under /mnt is the Windows agent. Its config lives on the Windows
         // side, so a Linux ~/.cursor or ~/.gemini is not a reason to set that agent up.
         return {
           found: false,
@@ -111,8 +157,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
           note: `${config.name} is a Windows binary; its configuration lives on the Windows side`,
         };
       }
-      const markerDir = config.homeMarker(ctx);
-      if (fs.existsSync(markerDir)) {
+      if (config.homeMarkers(ctx).some((dir) => fs.existsSync(dir))) {
         return { found: true, executable: null };
       }
       return { found: false, executable: null };
@@ -148,6 +193,12 @@ export function createFileAgent(config: FileAgentConfig): Agent {
       if (looked.ok && looked.entry !== undefined) {
         if (isOwnedMcpEntry(looked.entry, assets.mcp.url)) {
           hasOwnedEntry = true;
+          const missing = Object.keys(missingFields(looked.entry, config.entry(assets.mcp.url)));
+          if (missing.length > 0) {
+            problems.push(
+              `the SpecX entry in ${fileName} is missing ${missing.map((k) => `'${k}'`).join(', ')}; run \`npx specx-cli@latest update\``,
+            );
+          }
         } else {
           problems.push(leftAlone(fileName, assets.mcp.serverName, looked.entry));
         }
@@ -234,10 +285,21 @@ export function createFileAgent(config: FileAgentConfig): Agent {
         );
         steps.push({ kind: 'file', change });
       } else if (isOwnedMcpEntry(looked.entry, assets.mcp.url)) {
-        steps.push({
-          kind: 'skip',
-          describe: `SpecX MCP server is already configured in ${config.name}'s ${fileName}`,
-        });
+        const missing = missingFields(looked.entry, config.entry(assets.mcp.url));
+        if (Object.keys(missing).length > 0) {
+          const change = planBackfill(
+            file,
+            assets.mcp.serverName,
+            missing,
+            `Update SpecX's entry in ${config.name}'s MCP servers`,
+          );
+          steps.push({ kind: 'file', change });
+        } else {
+          steps.push({
+            kind: 'skip',
+            describe: `SpecX MCP server is already configured in ${config.name}'s ${fileName}`,
+          });
+        }
       } else {
         steps.push({
           kind: 'skip',
@@ -385,6 +447,19 @@ export function createFileAgent(config: FileAgentConfig): Agent {
       const hasOwnedEntry = looked.entry !== undefined && isOwnedMcpEntry(looked.entry, assets.mcp.url);
       const hasForeignEntry = looked.entry !== undefined && !isOwnedMcpEntry(looked.entry, assets.mcp.url);
 
+      if (hasOwnedEntry) {
+        const missing = missingFields(looked.entry, config.entry(assets.mcp.url));
+        if (Object.keys(missing).length > 0) {
+          const change = planBackfill(
+            file,
+            assets.mcp.serverName,
+            missing,
+            `Update SpecX's entry in ${config.name}'s MCP servers`,
+          );
+          steps.push({ kind: 'file', change });
+        }
+      }
+
       if (hasForeignEntry) {
         steps.push({
           kind: 'skip',
@@ -428,7 +503,8 @@ export function createFileAgent(config: FileAgentConfig): Agent {
                 describe: `Copy skill ${bundled.name} to ${specxDir}`,
               });
             }
-          } else {
+          } else if (!steps.some((step) => step.kind === 'file')) {
+            // A backfilled MCP entry is an update, so it isn't "up to date".
             steps.push({
               kind: 'skip',
               describe: 'up to date',

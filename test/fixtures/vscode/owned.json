@@ -6,7 +6,8 @@
     },
     "specx": {
       "type": "http",
-      "url": "https://mcp.redoxsoft.com/mcp"
+      "url": "https://mcp.redoxsoft.com/mcp",
+      "tools": ["*"]
     }
   }
 }

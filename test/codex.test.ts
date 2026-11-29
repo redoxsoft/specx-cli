@@ -100,6 +100,8 @@ test('codex: list command fails (non-zero exit) -> status unknown, plan single s
   const status = await codexAgent.status(ctx, assets, det);
   assert.equal(status.installed, 'unknown');
   assert.ok(status.problems.length > 0);
+  assert.match(status.problems[0] ?? '', /exited with code 1 \(if Codex is out of date, update it and run again\)/);
+  assert.equal(status.problems[0]?.includes('some crash'), false, 'command output is not shown');
 
   const plan = await codexAgent.planInit(ctx, assets, det);
   assert.equal(plan.steps.length, 1);

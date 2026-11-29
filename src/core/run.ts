@@ -1,5 +1,7 @@
-import spawn from 'cross-spawn';
-import type { Runner, RunResult } from './context.js';
+import { spawn as spawnProcess } from 'node:child_process';
+import process from 'node:process';
+import crossSpawn from 'cross-spawn';
+import type { KillProcessGroup, Runner, RunResult, SpawnAgent } from './context.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024; // 1 MB
@@ -10,9 +12,9 @@ export function createRunner(): Runner {
     return new Promise((resolve) => {
       const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-      let child: ReturnType<typeof spawn>;
+      let child: ReturnType<typeof crossSpawn>;
       try {
-        child = spawn(command, [...args], {
+        child = crossSpawn(command, [...args], {
           stdio: ['ignore', 'pipe', 'pipe'],
           shell: false,
           windowsHide: true,
@@ -108,3 +110,27 @@ export function createRunner(): Runner {
     });
   };
 }
+
+/** Start an agent in its own process group. `detached: true` is required so the group can be signalled. */
+export const spawnAgent: SpawnAgent = (command, args, opts) => {
+  return spawnProcess(command, [...args], {
+    cwd: opts.cwd,
+    env: opts.env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    shell: false,
+    detached: true,
+  });
+};
+
+export const killProcessGroup: KillProcessGroup = (pid, signal) => {
+  // Never signal pid 0 (our own group) or this process.
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return;
+  try {
+    process.kill(-pid, signal);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    // ESRCH: the group is already gone. Anything else (e.g. EPERM) means the agent may still be running.
+    if (code === 'ESRCH') return;
+    return `couldn't send ${signal} to the agent (${code ?? 'unknown error'}); it may still be running (pid ${pid})`;
+  }
+};

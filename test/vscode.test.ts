@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { vscodeAgent } from '../src/agents/vscode.js';
 import { executePlan } from '../src/core/plan.js';
@@ -478,4 +478,87 @@ test('vscode: update -> respects state table (outdated skill, current skill, bro
       plan.steps.some((s) => s.kind === 'skip' && s.problem === true),
     );
   }
+});
+
+test('vscode: new install writes tools ["*"] in the SpecX entry', async (t) => {
+  const home = tempHome(t);
+  fs.mkdirSync(path.join(home, '.copilot'), { recursive: true });
+  const ctx = fakeCtx({ homeDir: home }, t);
+  const assets = testAssets();
+  const plan = await vscodeAgent.planInit(ctx, assets, { found: true, executable: null });
+  await executePlan(ctx, plan, () => null);
+  const parsed = JSON.parse(fs.readFileSync(path.join(home, '.copilot', 'mcp-config.json'), 'utf8')) as {
+    mcpServers: { specx: Record<string, unknown> };
+  };
+  assert.deepEqual(parsed.mcpServers.specx, { type: 'http', url: assets.mcp.url, tools: ['*'] });
+});
+
+/** An install from before `tools` was written, with the current skill. */
+function olderInstall(t: TestContext): { home: string; mcpConfigJson: string } {
+  const home = tempHome(t);
+  const copilotDir = path.join(home, '.copilot');
+  const skillDir = path.join(copilotDir, 'skills', 'specx');
+  fs.mkdirSync(skillDir, { recursive: true });
+  const mcpConfigJson = path.join(copilotDir, 'mcp-config.json');
+  // owned.json as SpecX 0.1.2 and earlier wrote it: no "tools".
+  const owned = fs.readFileSync(path.join(fixturesDir, 'owned.json'), 'utf8');
+  const withoutTools = owned.replace(/,\s*"tools": \["\*"\]/, '');
+  assert.notEqual(withoutTools, owned);
+  fs.writeFileSync(mcpConfigJson, withoutTools, 'utf8');
+  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# SpecX\n<!-- specx-plugin: abc version: 9.9.9 -->\n', 'utf8');
+  return { home, mcpConfigJson };
+}
+
+test('vscode: entry without tools -> status problem, init and update add only tools', async (t) => {
+  const assets = testAssets();
+  const det = { found: true, executable: null };
+
+  {
+    const { home } = olderInstall(t);
+    const ctx = fakeCtx({ homeDir: home }, t);
+    const st = await vscodeAgent.status(ctx, assets, det);
+    assert.equal(st.installed, 'files');
+    assert.ok(st.problems.some((p) => p.includes("missing 'tools'")), JSON.stringify(st.problems));
+  }
+
+  for (const command of ['init', 'update'] as const) {
+    const { home, mcpConfigJson } = olderInstall(t);
+    const ctx = fakeCtx({ homeDir: home }, t);
+    const plan = command === 'init'
+      ? await vscodeAgent.planInit(ctx, assets, det)
+      : await vscodeAgent.planUpdate(ctx, assets, det);
+    const fileSteps = plan.steps.filter((s) => s.kind === 'file');
+    assert.equal(fileSteps.length, 1, `${command}: one file step`);
+    assert.equal(plan.steps.some((s) => s.kind === 'skip' && s.describe === 'up to date'), false);
+
+    await executePlan(ctx, plan, () => null);
+    const parsed = JSON.parse(fs.readFileSync(mcpConfigJson, 'utf8')) as {
+      mcpServers: Record<string, Record<string, unknown>>;
+    };
+    assert.deepEqual(parsed.mcpServers.specx, { type: 'http', url: assets.mcp.url, tools: ['*'] });
+    assert.deepEqual(parsed.mcpServers.github, { type: 'http', url: 'https://example.com/mcp' }, 'other servers kept');
+
+    const again = await vscodeAgent.status(ctx, assets, det);
+    assert.deepEqual(again.problems, [], `${command}: no problems afterwards`);
+  }
+});
+
+test('vscode: existing tools value is left as the user set it', async (t) => {
+  const { home, mcpConfigJson } = olderInstall(t);
+  const text = fs.readFileSync(mcpConfigJson, 'utf8').replace(
+    '"url": "https://mcp.redoxsoft.com/mcp"',
+    '"url": "https://mcp.redoxsoft.com/mcp",\n      "tools": ["document_read"]',
+  );
+  fs.writeFileSync(mcpConfigJson, text, 'utf8');
+  const ctx = fakeCtx({ homeDir: home }, t);
+  const plan = await vscodeAgent.planUpdate(ctx, testAssets(), { found: true, executable: null });
+  assert.equal(plan.steps.some((s) => s.kind === 'file'), false);
+});
+
+test('vscode: detect finds code-insiders in PATH', async (t) => {
+  const ctx = fakeCtx({ homeDir: tempHome(t) }, t);
+  makeAgentExecutable(ctx.tempBinDir, 'code-insiders', ctx.platform);
+  const det = vscodeAgent.detect(ctx);
+  assert.equal(det.found, true);
+  assert.ok(det.executable?.includes('code-insiders'));
 });

@@ -7,7 +7,16 @@ export const antigravityAgent: Agent = createFileAgent({
   name: 'Antigravity',
   aliases: ['agy'],
   executables: ['agy'],
-  homeMarker: (ctx) => getPath(ctx).join(ctx.homeDir, '.gemini', 'config'),
+  // ~/.gemini/config is where Antigravity keeps its MCP config; the other two are the IDE's and
+  // the CLI's own folders, which exist before any MCP server has been added.
+  homeMarkers: (ctx) => {
+    const p = getPath(ctx);
+    return [
+      p.join(ctx.homeDir, '.gemini', 'config'),
+      p.join(ctx.homeDir, '.gemini', 'antigravity'),
+      p.join(ctx.homeDir, '.gemini', 'antigravity-cli'),
+    ];
+  },
   paths: antigravityPaths,
   entry: (url) => ({ serverUrl: url }),
   signInHint:

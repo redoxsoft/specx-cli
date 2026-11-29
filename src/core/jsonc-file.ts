@@ -399,6 +399,34 @@ export function planSetProperty(
   };
 }
 
+/**
+ * Several property sets on one file, as one change. Each edit is applied to the text the previous
+ * one produced, so they don't overwrite each other. `value` is what renderPlan shows.
+ */
+export function planSetProperties(
+  file: ParsedFile,
+  edits: readonly { jsonPath: (string | number)[]; value: unknown }[],
+  summary: string,
+  value: unknown,
+): FileChange {
+  if (!file.ok) {
+    throw new Error(`Cannot modify unparsed JSONC file: ${file.error}`);
+  }
+
+  let afterText = file.snapshot.text;
+  for (const edit of edits) {
+    afterText = applyJsoncEdit(afterText, edit.jsonPath, edit.value, file.snapshot.exists);
+  }
+  return {
+    path: file.snapshot.path,
+    realPath: file.snapshot.realPath,
+    before: file.snapshot,
+    afterText,
+    summary,
+    value,
+  };
+}
+
 function hasProperty(val: unknown, jsonPath: readonly (string | number)[]): boolean {
   let curr: unknown = val;
   for (const seg of jsonPath) {

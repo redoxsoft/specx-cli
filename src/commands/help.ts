@@ -15,6 +15,7 @@ export async function help(
   io.out('  status   Check SpecX installation, version, and server reachability');
   io.out('  update   Update SpecX in your coding agents');
   io.out('  remove   Remove SpecX from your coding agents');
+  io.out('  runner [file]   Run pipelines from SpecX on this computer (see: specx-cli runner --help)');
   io.out('  help     Show this help message');
   io.out('');
   io.out('Options:');

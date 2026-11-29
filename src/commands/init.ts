@@ -4,6 +4,7 @@ import type { Ctx } from '../core/context.js';
 import { renderPlan, type AgentPlan } from '../core/plan.js';
 import { applyPlans, exitCodeFor, outcomeWithoutChanges, planProblems, printResults, type AgentResult } from './apply.js';
 import { formatNoAgentsMessage, formatValidAgents, type CommandOptions, type IO } from './io.js';
+import { offerRunnerSetup } from '../runner/setup-offer.js';
 
 export async function init(
   ctx: Ctx,
@@ -96,6 +97,7 @@ export async function init(
     }));
     printResults(ctx, results, io, 'init');
     printNextSteps(results, assets, io);
+    await offerRunnerSetup(ctx, io, { readyAgentIds: readyIds(results), yes: isYes, dryRun: isDryRun });
     return exitCodeFor(results);
   }
 
@@ -121,9 +123,14 @@ export async function init(
   // 8. Summary
   printResults(ctx, results, io, 'init');
   printNextSteps(results, assets, io);
+  await offerRunnerSetup(ctx, io, { readyAgentIds: readyIds(results), yes: isYes, dryRun: isDryRun });
 
   // 9. Exit 0 only when every chosen agent is set up.
   return exitCodeFor(results);
+}
+
+function readyIds(results: AgentResult[]): string[] {
+  return results.filter((r) => r.outcome === 'done' || r.outcome === 'unchanged').map((r) => r.agent.id);
 }
 
 /** Sign-in steps only for agents that are fully set up; others already show what's wrong. */
@@ -135,7 +142,8 @@ function printNextSteps(results: AgentResult[], assets: Assets, io: IO): void {
     io.out(`  ${agent.signInHint(assets)}`);
   }
   if (ready.length > 0) {
-    io.out('  In your agent, run /specx setup to choose a workspace (Codex: $specx setup).');
+    io.out('  In each project, you can run /specx setup in your agent to save its workspace (Codex: $specx setup).');
+    io.out('  SpecX is now set up for your user, in every project. What\'s set up where: https://specx.redoxsoft.com/docs/connect#what-is-set-up-where');
   }
   io.out(`  Other agents: ${assets.connectPageUrl}`);
 }

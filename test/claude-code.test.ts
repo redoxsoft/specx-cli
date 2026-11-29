@@ -96,6 +96,8 @@ test('claude-code: list command fails (non-zero exit) -> status unknown, plan si
   const status = await claudeCodeAgent.status(ctx, assets, det);
   assert.equal(status.installed, 'unknown');
   assert.ok(status.problems.length > 0);
+  assert.match(status.problems[0] ?? '', /exited with code 1 \(if Claude Code is out of date, update it and run again\)/);
+  assert.equal(status.problems[0]?.includes('network error or broken config'), false, 'command output is not shown');
 
   const plan = await claudeCodeAgent.planInit(ctx, assets, det);
   assert.equal(plan.steps.length, 1);
