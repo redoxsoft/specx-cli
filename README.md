@@ -25,7 +25,7 @@ Always run it with `@latest`: without it, `npx` may reuse an older copy it cache
 ## What it changes
 
 - **Claude Code** and **Codex**: it uses their own commands to add the Redoxsoft plugin marketplace and install the SpecX plugin.
-- **Cursor**: it adds a `specx` entry to `~/.cursor/mcp.json` (keeping your comments and other servers) and copies the SpecX skill to `~/.cursor/skills/specx/`. Cursor can also load the SpecX plugin installed in Claude Code, listed as `Specx (plugin)`: sign in to the `specx` entry and, if you like, disable the other.
+- **Cursor**: it adds a `specx` entry to `~/.cursor/mcp.json` (keeping your comments and other servers) and copies the SpecX skill to `~/.cursor/skills/specx/`.
 - **Antigravity**: it adds a `specx` entry to `~/.gemini/config/mcp_config.json` (keeping your comments and other servers) and copies the SpecX skill to `~/.gemini/config/skills/specx/`.
 - **VS Code / Copilot** (also VS Code Insiders): it adds a `specx` entry with all its tools enabled (`"tools": ["*"]`) to `~/.copilot/mcp-config.json` or `$COPILOT_HOME/mcp-config.json` (keeping your comments and other servers) and copies the SpecX skill to that Copilot home's `skills/specx/`.
 

@@ -205,8 +205,6 @@ test('commands: init when everything is already set up -> "already set up", exit
   assert.match(io.outText, /codex mcp login/);
 });
 
-const OVERLAP = /Cursor may also show SpecX from Claude Code/;
-
 /** Cursor and Claude Code on a fake PATH; Claude Code reports these plugins. */
 function cursorAndClaude(t: TestContext, plugins: unknown[], io = fakeIo(undefined, t)) {
   const home = tempHome(t);
@@ -230,25 +228,6 @@ test('commands: init says when the installed Claude plugin is outdated, and how 
   assert.match(current.io.outText, /SpecX 9\.9\.9 is already installed/);
 });
 
-test('commands: init for Cursor mentions the overlap with the Claude Code plugin', async (t) => {
-  const assets = testAssets();
-  const plugin = { id: assets.plugin.id, version: '9.9.9', enabled: true };
-  for (const agents of ['cursor', 'claude,cursor']) {
-    const { ctx, io } = cursorAndClaude(t, [plugin]);
-    await runCli(['init', '--dry-run', '--agent', agents], ctx, io, assets);
-    assert.match(io.outText, OVERLAP, agents);
-    assert.match(io.outText, /Add SpecX to Cursor's MCP servers/, 'Cursor still gets its own entry');
-  }
-
-  const without = cursorAndClaude(t, []);
-  await runCli(['init', '--dry-run', '--agent', 'cursor'], without.ctx, without.io, assets);
-  assert.doesNotMatch(without.io.outText, OVERLAP);
-
-  const claudeOnly = cursorAndClaude(t, [plugin]);
-  await runCli(['init', '--dry-run', '--agent', 'claude'], claudeOnly.ctx, claudeOnly.io, assets);
-  assert.doesNotMatch(claudeOnly.io.outText, OVERLAP);
-});
-
 test('commands: an entry pointing elsewhere says how to fix it, except in remove', async (t) => {
   const { home, ctx, io, assets } = cursorAndClaude(t, [{ id: testAssets().plugin.id, enabled: true }]);
   fs.mkdirSync(path.join(home, '.cursor'));
@@ -258,7 +237,6 @@ test('commands: an entry pointing elsewhere says how to fix it, except in remove
   );
   await runCli(['init', '--dry-run', '--agent', 'cursor'], ctx, io, assets);
   assert.match(io.outText, /points to http:\/\/localhost:8765\/mcp\); to use SpecX here, rename or remove that entry in .*mcp\.json/);
-  assert.doesNotMatch(io.outText, OVERLAP, 'there is no SpecX entry to sign in to yet');
 
   const removeIo = fakeIo(undefined, t);
   await runCli(['remove', '--dry-run', '--agent', 'cursor'], ctx, removeIo, assets);
