@@ -82,9 +82,14 @@ export async function init(
   }
 
   const plans = planned.map((p) => p.plan);
-  const rendered = renderPlan(plans);
+  const rendered = renderPlan(ctx, plans);
   if (rendered.length > 0) {
     io.out(rendered);
+  }
+
+  if (await cursorAlsoGetsPlugin(ctx, assets, planned, detected)) {
+    io.out('');
+    io.out("Note: Cursor may also show SpecX from Claude Code, as 'Specx (plugin)'. Sign in to the `specx` entry; you can disable the other.");
   }
 
   const allSkip = plans.every((p) => p.steps.every((s) => s.kind === 'skip'));
@@ -113,6 +118,7 @@ export async function init(
       default: true,
     });
     if (!confirmed) {
+      io.out('No changes made.');
       return 0;
     }
   }
@@ -127,6 +133,31 @@ export async function init(
 
   // 9. Exit 0 only when every chosen agent is set up.
   return exitCodeFor(results);
+}
+
+/**
+ * Cursor also loads the plugins installed in Claude Code (seen in cursor-agent 2026.11.22; not documented, and
+ * people can turn it off). So Cursor still gets its own entry, and this only decides whether to mention it.
+ */
+async function cursorAlsoGetsPlugin(
+  ctx: Ctx,
+  assets: Assets,
+  planned: { agent: Agent; plan: AgentPlan }[],
+  detected: { agent: Agent; det: Detection }[],
+): Promise<boolean> {
+  const cursor = planned.find(({ agent }) => agent.id === 'cursor');
+  // With a problem, there's no SpecX entry in Cursor to sign in to yet.
+  if (!cursor || planProblems(cursor.plan).length > 0) return false;
+
+  const claude = planned.find(({ agent }) => agent.id === 'claude-code');
+  if (claude) return planProblems(claude.plan).length === 0;
+
+  // Not being set up now (deselected, or `--agent cursor`), but it may have the plugin already.
+  const agent = ALL_AGENTS.find((a) => a.id === 'claude-code');
+  if (!agent) return false;
+  const det = detected.find((d) => d.agent.id === agent.id)?.det ?? agent.detect(ctx);
+  if (!det.found) return false;
+  return (await agent.status(ctx, assets, det)).installed === 'plugin';
 }
 
 function readyIds(results: AgentResult[]): string[] {

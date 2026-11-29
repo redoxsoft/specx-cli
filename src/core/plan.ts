@@ -5,12 +5,14 @@ import type { Assets } from './assets.js';
 import type { Ctx } from './context.js';
 import { applyFileChange, type FileChange } from './jsonc-file.js';
 import { isOwnedSkillDir } from './ownership.js';
+import { displayPath } from './platform.js';
 import { redact } from './redact.js';
 
 export type Step =
   | { kind: 'run'; command: string; args: string[]; describe: string }
   | { kind: 'file'; change: FileChange }
-  | { kind: 'copy-skill'; skill: Assets['skills'][number]; destDir: string; describe: string }
+  /** `replaces`: SpecX's own older copy is already in destDir. */
+  | { kind: 'copy-skill'; skill: Assets['skills'][number]; destDir: string; describe: string; replaces?: boolean }
   | { kind: 'remove-dir'; dir: string; describe: string }
   /**
    * Nothing to do. `problem`: SpecX couldn't be set up here (shown as needing attention).
@@ -43,7 +45,13 @@ function withStderr(summary: string, stderr: string): string {
   return tail ? `${summary}\n${tail}` : summary;
 }
 
-export function renderPlan(plans: AgentPlan[]): string {
+/** The text of a copy-skill step. */
+function skillStepText(ctx: Ctx, step: Extract<Step, { kind: 'copy-skill' }>): string {
+  const dir = displayPath(ctx, step.destDir);
+  return step.replaces ? `update skill ${step.skill.name} in ${dir}` : `copy skill ${step.skill.name} to ${dir}`;
+}
+
+export function renderPlan(ctx: Ctx, plans: AgentPlan[]): string {
   const lines: string[] = [];
 
   for (const plan of plans) {
@@ -67,11 +75,11 @@ export function renderPlan(plans: AgentPlan[]): string {
           break;
         }
         case 'copy-skill': {
-          lines.push(`  - copy skill ${step.skill.name} to ${step.destDir}`);
+          lines.push(`  - ${skillStepText(ctx, step)}`);
           break;
         }
         case 'remove-dir': {
-          lines.push(`  - remove directory ${step.dir}`);
+          lines.push(`  - remove directory ${displayPath(ctx, step.dir)}`);
           break;
         }
         case 'skip': {
@@ -135,16 +143,16 @@ function notOwnedError(skillName: string): string {
 export const RUN_STEP_TIMEOUT_MS = 300_000;
 
 /** One line describing a step, for progress output while it runs. */
-export function stepLabel(step: Step): string {
+export function stepLabel(ctx: Ctx, step: Step): string {
   switch (step.kind) {
     case 'run':
       return `${step.command} ${step.args.join(' ')}`;
     case 'file':
       return step.change.summary;
     case 'copy-skill':
-      return `copy skill ${step.skill.name} to ${step.destDir}`;
+      return skillStepText(ctx, step);
     case 'remove-dir':
-      return `remove ${step.dir}`;
+      return `remove ${displayPath(ctx, step.dir)}`;
     case 'skip':
       return step.describe;
   }

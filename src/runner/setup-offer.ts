@@ -4,7 +4,7 @@ import type { IO } from '../commands/io.js';
 import type { Ctx } from '../core/context.js';
 import { runAgentTest } from './agent-test.js';
 import { bindConsole } from './console.js';
-import { chooseStarter, RUNNER_AGENTS } from './create-config.js';
+import { chooseStarter, printIgnoreHint, RUNNER_AGENTS } from './create-config.js';
 
 const RUNNERS_DOCS_URL = 'https://specx.redoxsoft.com/docs/runners';
 
@@ -47,7 +47,8 @@ export async function offerRunnerSetup(ctx: Ctx, io: IO, opts: RunnerOfferOption
     if (write) {
       fs.mkdirSync(path.dirname(configPath), { recursive: true });
       fs.writeFileSync(configPath, starter.toml);
-      io.out(`  Saved ${shownPath} for ${name}. It's a personal file: keep .specx/ out of git.`);
+      io.out(`  Saved ${shownPath} for ${name}.`);
+      printIgnoreHint(ctx, io, configPath);
     }
 
     io.out('');

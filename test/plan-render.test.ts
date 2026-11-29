@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { antigravityAgent } from '../src/agents/antigravity.js';
 import { cursorAgent } from '../src/agents/cursor.js';
 import { vscodeAgent } from '../src/agents/vscode.js';
+import type { Ctx } from '../src/core/context.js';
+import { displayPath } from '../src/core/platform.js';
 import { renderPlan, type Step } from '../src/core/plan.js';
 import { fakeCtx, tempHome, testAssets } from './helpers.js';
 
@@ -56,16 +58,18 @@ const SECRETS = [
   'SECRET-URL-1',
 ];
 
-function renderedPiece(step: Step): string {
+function renderedPiece(ctx: Ctx, step: Step): string {
   switch (step.kind) {
     case 'run':
       return `run: ${step.command}${step.args.length > 0 ? ` ${step.args.join(' ')}` : ''}`;
     case 'file':
       return step.change.summary;
     case 'copy-skill':
-      return `copy skill ${step.skill.name} to ${step.destDir}`;
+      return step.replaces
+        ? `update skill ${step.skill.name} in ${displayPath(ctx, step.destDir)}`
+        : `copy skill ${step.skill.name} to ${displayPath(ctx, step.destDir)}`;
     case 'remove-dir':
-      return `remove directory ${step.dir}`;
+      return `remove directory ${displayPath(ctx, step.dir)}`;
     case 'skip':
       return step.problem ? `! ${step.describe}` : `skip: ${step.describe}`;
     default: {
@@ -98,13 +102,13 @@ for (const { agent, name, header, fixturesDir, configDirRel, mcpFileName } of AG
       const det = { found: true, executable: null };
 
       const plan = await agent.planInit(ctx, assets, det);
-      const rendered = renderPlan([plan]);
+      const rendered = renderPlan(ctx, [plan]);
 
       assert.ok(plan.steps.length > 0, `${name} ${fixtureName}: plan has no steps`);
       assert.match(rendered, new RegExp(`^${header}`), `${name} ${fixtureName}: rendered plan has no agent heading`);
       for (const step of plan.steps) {
         assert.equal(
-          rendered.includes(renderedPiece(step)),
+          rendered.includes(renderedPiece(ctx, step)),
           true,
           `${name} ${fixtureName}: rendered plan is missing a ${step.kind} step`,
         );
@@ -161,13 +165,13 @@ for (const { agent, name, header, fixturesDir, configDirRel, mcpFileName } of AG
       const det = { found: true, executable: null };
 
       const plan = await agent.planRemove(ctx, assets, det);
-      const rendered = renderPlan([plan]);
+      const rendered = renderPlan(ctx, [plan]);
 
       assert.ok(plan.steps.length > 0, `${name} ${fixtureName}: remove plan has no steps`);
       assert.match(rendered, new RegExp(`^${header}`), `${name} ${fixtureName}: rendered plan has no agent heading`);
       for (const step of plan.steps) {
         assert.equal(
-          rendered.includes(renderedPiece(step)),
+          rendered.includes(renderedPiece(ctx, step)),
           true,
           `${name} ${fixtureName}: rendered plan is missing a ${step.kind} step`,
         );
@@ -199,13 +203,13 @@ for (const { agent, name, header, fixturesDir, configDirRel, mcpFileName } of AG
       const det = { found: true, executable: null };
 
       const plan = await agent.planUpdate(ctx, assets, det);
-      const rendered = renderPlan([plan]);
+      const rendered = renderPlan(ctx, [plan]);
 
       assert.ok(plan.steps.length > 0, `${name} ${fixtureName}: update plan has no steps`);
       assert.match(rendered, new RegExp(`^${header}`), `${name} ${fixtureName}: rendered plan has no agent heading`);
       for (const step of plan.steps) {
         assert.equal(
-          rendered.includes(renderedPiece(step)),
+          rendered.includes(renderedPiece(ctx, step)),
           true,
           `${name} ${fixtureName}: rendered plan is missing a ${step.kind} step`,
         );

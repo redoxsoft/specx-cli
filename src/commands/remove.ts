@@ -90,7 +90,7 @@ export async function remove(
   }
 
   const plans = planned.map((p) => p.plan);
-  const rendered = renderPlan(plans);
+  const rendered = renderPlan(ctx, plans);
   if (rendered.length > 0) {
     io.out(rendered);
   }
@@ -119,6 +119,7 @@ export async function remove(
       default: true,
     });
     if (!confirmed) {
+      io.out('No changes made.');
       return 0;
     }
   }

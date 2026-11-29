@@ -43,11 +43,35 @@ test('create config: several agents ask which one, at the path the user passed',
   assert.equal(fs.existsSync(path.join(ctx.cwd, '.specx')), false);
 });
 
-test('create config: an allow-everything preset says what it means', async (t) => {
+test('create config: an allow-everything preset asks before saving', async (t) => {
   const ctx = project(t, ['cursor-agent']);
-  const io = fakeIo({ confirmAnswers: [true] }, t);
-  assert.equal(await offerToCreateConfig(ctx, io, DEFAULT), 'created');
-  assert.match(io.outText, /Cursor can run any command without asking/);
+  const no = fakeIo({ confirmAnswers: [true, false] }, t);
+  assert.equal(await offerToCreateConfig(ctx, no, DEFAULT), 'declined');
+  assert.equal(fs.existsSync(path.join(ctx.cwd, '.specx')), false);
+
+  const asked: { message: string; default?: boolean }[] = [];
+  const yes = fakeIo(undefined, t);
+  yes.confirm = async (opts) => {
+    asked.push(opts);
+    return true;
+  };
+  assert.equal(await offerToCreateConfig(ctx, yes, DEFAULT), 'created');
+  assert.match(asked[1]?.message ?? '', /Cursor will be able to run any command without asking/);
+  assert.equal(asked[1]?.default, false);
+});
+
+test('create config: names what to ignore only in a git folder that does not ignore it', async (t) => {
+  const run = async (gitignore: string | null, git: boolean): Promise<string> => {
+    const ctx = project(t, ['claude']);
+    if (git) fs.mkdirSync(path.join(ctx.cwd, '.git'));
+    if (gitignore !== null) fs.writeFileSync(path.join(ctx.cwd, '.gitignore'), gitignore);
+    const io = fakeIo({ confirmAnswers: [true], selectAnswers: ['claude-edit'] }, t);
+    assert.equal(await offerToCreateConfig(ctx, io, DEFAULT), 'created');
+    return io.outText;
+  };
+  assert.match(await run('node_modules/\n', true), /add \.specx\/ to \.gitignore/);
+  assert.doesNotMatch(await run('node_modules/\n.specx/\n', true), /gitignore/);
+  assert.doesNotMatch(await run('/.specx\n', true), /gitignore/);
 });
 
 test('create config: no agent installed saves the custom file to edit', async (t) => {

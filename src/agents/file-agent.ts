@@ -11,7 +11,7 @@ import {
 } from '../core/jsonc-file.js';
 import { isOwnedMcpEntry, isOwnedSkillDir, OWNED_SKILL_NAMES, readSkillMarker } from '../core/ownership.js';
 import type { AgentPlan, Step } from '../core/plan.js';
-import { getPath, isWindowsBinaryUnderWsl } from '../core/platform.js';
+import { displayPath, getPath, isWindowsBinaryUnderWsl } from '../core/platform.js';
 import { isOlder } from '../core/version.js';
 import { findExecutable } from '../core/which.js';
 import type { Agent, AgentStatus, Detection, InstallState } from './types.js';
@@ -88,6 +88,11 @@ function sanitizeUrl(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** How to fix an entry that isn't SpecX's. Not for `remove`, where leaving it is the result. */
+function leftAloneFix(ctx: Ctx, mcpJson: string): string {
+  return `to use SpecX here, rename or remove that entry in ${displayPath(ctx, mcpJson)}, then run \`npx specx-cli@latest init\``;
 }
 
 function leftAlone(fileName: string, serverName: string, entry: unknown): string {
@@ -200,7 +205,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
             );
           }
         } else {
-          problems.push(leftAlone(fileName, assets.mcp.serverName, looked.entry));
+          problems.push(`${leftAlone(fileName, assets.mcp.serverName, looked.entry)}; ${leftAloneFix(ctx, mcpJson)}`);
         }
       }
 
@@ -303,7 +308,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
       } else {
         steps.push({
           kind: 'skip',
-          describe: leftAlone(fileName, assets.mcp.serverName, looked.entry),
+          describe: `${leftAlone(fileName, assets.mcp.serverName, looked.entry)}; ${leftAloneFix(ctx, mcpJson)}`,
           problem: true,
         });
       }
@@ -322,6 +327,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
             skill,
             destDir,
             describe: `Copy skill ${skill.name} to ${destDir}`,
+            ...(state.owned ? { replaces: true } : {}),
           });
         }
       }
@@ -397,7 +403,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
         } else {
           steps.push({
             kind: 'skip',
-            describe: `Skill directory ${dir} was not installed by SpecX (left alone)`,
+            describe: `Skill directory ${displayPath(ctx, dir)} was not installed by SpecX (left alone)`,
             problem: true,
           });
         }
@@ -463,7 +469,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
       if (hasForeignEntry) {
         steps.push({
           kind: 'skip',
-          describe: leftAlone(fileName, assets.mcp.serverName, looked.entry),
+          describe: `${leftAlone(fileName, assets.mcp.serverName, looked.entry)}; ${leftAloneFix(ctx, mcpJson)}`,
           problem: true,
         });
       }
@@ -501,6 +507,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
                 skill: bundled,
                 destDir: specxDir,
                 describe: `Copy skill ${bundled.name} to ${specxDir}`,
+                replaces: true,
               });
             }
           } else if (!steps.some((step) => step.kind === 'file')) {
@@ -535,6 +542,7 @@ export function createFileAgent(config: FileAgentConfig): Agent {
           skill,
           destDir,
           describe: `Copy skill ${skill.name} to ${destDir}`,
+          replaces: true,
         });
       }
 

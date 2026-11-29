@@ -59,3 +59,12 @@ export function copilotPaths(ctx: Ctx): { mcpJson: string; skillsDir: string } {
     skillsDir: p.join(home, 'skills'),
   };
 }
+
+/** A path for display, with the home folder as `~`. */
+export function displayPath(ctx: Ctx, filePath: string): string {
+  // `~` means nothing in cmd.exe.
+  if (ctx.platform === 'win32') return filePath;
+  const home = ctx.homeDir;
+  if (filePath === home) return '~';
+  return filePath.startsWith(home + getPath(ctx).sep) ? `~${filePath.slice(home.length)}` : filePath;
+}

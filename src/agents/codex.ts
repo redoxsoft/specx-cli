@@ -3,6 +3,7 @@ import type { Ctx } from '../core/context.js';
 import type { AgentPlan, Step } from '../core/plan.js';
 import { isWindowsBinaryUnderWsl } from '../core/platform.js';
 import { isOlder } from '../core/version.js';
+import { installedPlugin } from './installed-plugin.js';
 import { findExecutable } from '../core/which.js';
 import { commandError, parseJson } from './command-output.js';
 import type { Agent, AgentStatus, Detection } from './types.js';
@@ -197,11 +198,10 @@ export const codexAgent: Agent = {
 
     const plugin = pluginRes.plugins.find((p) => p.pluginId === assets.plugin.id);
     if (plugin) {
-      const verStr = plugin.version ? ` ${plugin.version}` : '';
       return {
         agentId: 'codex',
         agentName: 'Codex',
-        steps: [{ kind: 'skip', describe: `SpecX${verStr} is already installed` }],
+        steps: [{ kind: 'skip', describe: installedPlugin(plugin.version, assets.pluginVersion) }],
         notes,
       };
     }

@@ -49,23 +49,65 @@ function agentName(agent: string | null, commandName: string): string {
   return commandName;
 }
 
-function printFixes(name: string, agent: string | null, configLabel: string): void {
-  out.line('');
-  out.line('Fix it, then run this check again:');
-  if (agent) {
-    out.line(`  1. Connect SpecX to ${name} (once on this computer): npx specx-cli@latest init`);
-    out.line(`     then open ${name} once and sign in to SpecX when it asks. If you added SpecX`);
-    out.line(`     to ${name} for some projects only, add it for this one too.`);
-  } else {
-    out.line(`  1. Connect ${name} to SpecX over MCP (see its own docs), and sign it in once.`);
+const SIGN_IN_REASON =
+  /\b(sign(ed|ing)?[ -]?in|log(ged|ging)?[ -]?in|needs?[ _-]?auth|(un)?authenticat\w*|unauthorized|oauth|401)\b/i;
+
+/** True when the agent said it can't use SpecX because it isn't signed in. */
+export function isSignInFailure(reason: string): boolean {
+  return SIGN_IN_REASON.test(reason);
+}
+
+/** How to sign the agent in to SpecX, run from `folder` (Cursor keeps its sign-in per folder). */
+export function signInSteps(agent: string | null, name: string, folder: string): string[] {
+  if (agent === 'codex') return ['Run: codex mcp login specx'];
+  if (agent === 'claude') return [`Run claude in ${folder}`, 'Type /mcp, choose specx, then Authenticate'];
+  // Checked against cursor-agent 2026.11.22. `cursor-agent mcp login` can't see servers that come from a plugin.
+  if (agent === 'cursor') {
+    return [`Run cursor-agent in ${folder}`, 'Type /mcp list, choose SpecX ("requires auth"), then Login'];
   }
+  return [`Sign ${name} in to SpecX over MCP (see its own docs)`];
+}
+
+/** Progress lines the check shows: not the marker (the verdict repeats it) or the agent's own "done". */
+export function isCheckProgress(line: string): boolean {
+  return !/^(agent\s+)?SPECX_(OK|FAIL)\b/.test(line) && !/^done\s/.test(line);
+}
+
+type FixContext = {
+  name: string;
+  agent: string | null;
+  configLabel: string;
+  folder: string;
+  testCommand: string;
+};
+
+function printSignIn(fix: FixContext): void {
+  out.line('');
+  out.line('Sign in as the same user you use in the web app:');
+  for (const step of signInSteps(fix.agent, fix.name, fix.folder)) out.line(`  ${step}`);
+  out.line('Then check again:');
+  out.line(`  ${fix.testCommand}`);
+}
+
+function printFixes({ name, agent, configLabel, folder, testCommand }: FixContext): void {
+  out.line('');
+  out.line('Check these:');
+  if (agent) {
+    out.line(`  1. ${name} has SpecX: npx specx-cli@latest init. If you added SpecX to ${name}`);
+    out.line('     for some projects only, add it for this one too.');
+  } else {
+    out.line(`  1. ${name} is connected to SpecX over MCP (see its own docs).`);
+  }
+  out.line(`  2. ${name} is signed in to SpecX as the same user you use in the web app:`);
+  for (const step of signInSteps(agent, name, folder)) out.line(`     ${step}`);
   if (agent === 'claude') {
-    out.line(`  2. Let it use SpecX's tools without asking: keep --allowedTools "mcp__plugin_specx_specx__*" "mcp__specx__*"`);
+    out.line(`  3. It may use SpecX's tools without asking: keep --allowedTools "mcp__plugin_specx_specx__*" "mcp__specx__*"`);
     out.line(`     in args in ${configLabel}, or use the "Skip all permission prompts" preset.`);
   } else {
-    out.line(`  2. Make sure the flags in ${configLabel} let ${name} use tools without asking.`);
+    out.line(`  3. The flags in ${configLabel} let ${name} use tools without asking.`);
   }
-  out.line(`  3. Sign ${name} in to SpecX as the same user you use in the web app.`);
+  out.line('Then check again:');
+  out.line(`  ${testCommand}`);
 }
 
 /** `specx-cli runner test`: run the configured agent once, exactly as a job would, and check it reaches SpecX. */
@@ -76,7 +118,15 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
 
   const configLabel = path.relative(ctx.cwd, config.filePath) || config.filePath;
   const name = agentName(config.agent, config.commandName);
-  out.line(`Checking that ${name} can use SpecX from ${formatFolder(config.cwd, ctx.homeDir)}…`);
+  const folder = formatFolder(config.cwd, ctx.homeDir);
+  const fix: FixContext = {
+    name,
+    agent: config.agent,
+    configLabel,
+    folder,
+    testCommand: 'npx specx-cli runner test' + (opts.file ? ` ${opts.file}` : ''),
+  };
+  out.line(`Checking that ${name} can use SpecX from ${folder}. This can take a minute…`);
   out.line(dim(`Command  ${describeCommand(config)}`));
 
   const inv = buildInvocation(config, TEST_PROMPT);
@@ -106,7 +156,9 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
 
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
       output += line + '\n';
-      for (const printed of inv.printable(line)) out.agent(printed);
+      for (const printed of inv.printable(line)) {
+        if (isCheckProgress(printed)) out.agent(printed);
+      }
     });
     readline.createInterface({ input: child.stderr }).on('line', (line) => {
       output += line + '\n';
@@ -129,8 +181,8 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
   out.line('');
   if (verdict.kind === 'ok') {
     if (verdict.workspaces === 0) {
-      out.warn(`${name} reached SpecX but sees no workspaces. Check it's signed in as the same user you use in the web app.`);
-      printFixes(name, config.agent, configLabel);
+      out.warn(`${name} reached SpecX but sees no workspaces. It may be signed in as another user.`);
+      printSignIn(fix);
       return 1;
     }
     out.ok(`${name} can use SpecX from this folder (${verdict.workspaces} workspace${verdict.workspaces === 1 ? '' : 's'}).`);
@@ -144,6 +196,11 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
     out.line('Next: npx specx-cli runner' + (opts.file ? ` ${opts.file}` : ''));
     return 0;
   }
+  if (verdict.kind === 'fail' && isSignInFailure(verdict.reason)) {
+    out.error(`${name} isn't signed in to SpecX: ${verdict.reason}`);
+    printSignIn(fix);
+    return 1;
+  }
   if (verdict.kind === 'fail') {
     out.error(`${name} couldn't use SpecX: ${verdict.reason}`);
   } else if (timedOut) {
@@ -153,6 +210,6 @@ export async function runAgentTest(ctx: Ctx, opts: TestOptions): Promise<number>
     if (firstError) out.line(`  ${name} said: ${redactSecrets(firstError).slice(0, 300)}`);
     out.line('  Run with --verbose to see all of its error output.');
   }
-  printFixes(name, config.agent, configLabel);
+  printFixes(fix);
   return 1;
 }

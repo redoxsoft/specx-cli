@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { runCli } from '../src/cli.js';
 import { findExecutable } from '../src/core/which.js';
 import { fakeCtx, fakeIo, fakeRunner, makeAgentExecutable, tempHome, testAssets } from './helpers.js';
@@ -203,4 +203,83 @@ test('commands: init when everything is already set up -> "already set up", exit
   assert.equal(code, 0);
   assert.match(io.outText, /^✓ Codex: already set up$/m);
   assert.match(io.outText, /codex mcp login/);
+});
+
+const OVERLAP = /Cursor may also show SpecX from Claude Code/;
+
+/** Cursor and Claude Code on a fake PATH; Claude Code reports these plugins. */
+function cursorAndClaude(t: TestContext, plugins: unknown[], io = fakeIo(undefined, t)) {
+  const home = tempHome(t);
+  const runner = fakeRunner({}, t);
+  const ctx = fakeCtx({ homeDir: home, isTTY: false, run: runner }, t);
+  makeAgentExecutable(ctx.tempBinDir, 'cursor', ctx.platform);
+  makeAgentExecutable(ctx.tempBinDir, 'claude', ctx.platform);
+  const claude = findExecutable(ctx, 'claude');
+  runner.setResponses({ [`${claude} plugin list --json`]: { stdout: JSON.stringify(plugins) } });
+  return { home, ctx, io, assets: testAssets() };
+}
+
+test('commands: init says when the installed Claude plugin is outdated, and how to update it', async (t) => {
+  const assets = testAssets();
+  const old = cursorAndClaude(t, [{ id: assets.plugin.id, version: '1.0.0', enabled: true }]);
+  await runCli(['init', '--dry-run', '--agent', 'claude'], old.ctx, old.io, assets);
+  assert.match(old.io.outText, /SpecX 1\.0\.0 is installed; 9\.9\.9 is available: run `npx specx-cli@latest update`/);
+
+  const current = cursorAndClaude(t, [{ id: assets.plugin.id, version: '9.9.9', enabled: true }]);
+  await runCli(['init', '--dry-run', '--agent', 'claude'], current.ctx, current.io, assets);
+  assert.match(current.io.outText, /SpecX 9\.9\.9 is already installed/);
+});
+
+test('commands: init for Cursor mentions the overlap with the Claude Code plugin', async (t) => {
+  const assets = testAssets();
+  const plugin = { id: assets.plugin.id, version: '9.9.9', enabled: true };
+  for (const agents of ['cursor', 'claude,cursor']) {
+    const { ctx, io } = cursorAndClaude(t, [plugin]);
+    await runCli(['init', '--dry-run', '--agent', agents], ctx, io, assets);
+    assert.match(io.outText, OVERLAP, agents);
+    assert.match(io.outText, /Add SpecX to Cursor's MCP servers/, 'Cursor still gets its own entry');
+  }
+
+  const without = cursorAndClaude(t, []);
+  await runCli(['init', '--dry-run', '--agent', 'cursor'], without.ctx, without.io, assets);
+  assert.doesNotMatch(without.io.outText, OVERLAP);
+
+  const claudeOnly = cursorAndClaude(t, [plugin]);
+  await runCli(['init', '--dry-run', '--agent', 'claude'], claudeOnly.ctx, claudeOnly.io, assets);
+  assert.doesNotMatch(claudeOnly.io.outText, OVERLAP);
+});
+
+test('commands: an entry pointing elsewhere says how to fix it, except in remove', async (t) => {
+  const { home, ctx, io, assets } = cursorAndClaude(t, [{ id: testAssets().plugin.id, enabled: true }]);
+  fs.mkdirSync(path.join(home, '.cursor'));
+  fs.writeFileSync(
+    path.join(home, '.cursor', 'mcp.json'),
+    '{"mcpServers":{"specx":{"url":"http://localhost:8765/mcp"}}}',
+  );
+  await runCli(['init', '--dry-run', '--agent', 'cursor'], ctx, io, assets);
+  assert.match(io.outText, /points to http:\/\/localhost:8765\/mcp\); to use SpecX here, rename or remove that entry in .*mcp\.json/);
+  assert.doesNotMatch(io.outText, OVERLAP, 'there is no SpecX entry to sign in to yet');
+
+  const removeIo = fakeIo(undefined, t);
+  await runCli(['remove', '--dry-run', '--agent', 'cursor'], ctx, removeIo, assets);
+  assert.match(removeIo.outText, /left alone/);
+  assert.doesNotMatch(removeIo.outText, /rename or remove/);
+});
+
+test('commands: an older SpecX skill is shown as an update', async (t) => {
+  const { home, ctx, io, assets } = cursorAndClaude(t, []);
+  const dir = path.join(home, '.cursor', 'skills', 'specx');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), '# SpecX\n<!-- specx-plugin: abc123 version: 1.0.0 -->\n');
+  await runCli(['init', '--dry-run', '--agent', 'cursor'], ctx, io, assets);
+  assert.match(io.outText, /update skill specx in /);
+  if (ctx.platform !== 'win32') assert.match(io.outText, /update skill specx in ~\/\.cursor\/skills\/specx/);
+});
+
+test('commands: declining init says nothing changed', async (t) => {
+  const { home, ctx, io, assets } = cursorAndClaude(t, [], fakeIo({ confirmAnswers: [false] }, t));
+  ctx.isTTY = true;
+  assert.equal(await runCli(['init', '--agent', 'cursor'], ctx, io, assets), 0);
+  assert.match(io.outText, /No changes made\./);
+  assert.equal(fs.existsSync(path.join(home, '.cursor')), false);
 });

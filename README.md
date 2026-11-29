@@ -8,7 +8,7 @@ npx specx-cli@latest init
 
 It finds the agents on your machine (Claude Code, Codex, Cursor, Antigravity, VS Code / Copilot), shows exactly what it will change, and asks before changing anything. Then sign in once in each agent and run `/specx setup` there to choose a workspace.
 
-**What's set up where:** `init` adds SpecX to your agents for your user, so it works in every project, and you sign in once per agent. `/specx setup` is per project: it saves that project's workspace in `.specx/settings.json` (a personal file; keep it out of git). To add SpecX only to one project, or to another agent, see <https://specx.redoxsoft.com/docs/connect#what-is-set-up-where>.
+**What's set up where:** `init` adds SpecX to your agents for your user, so it works in every project, and you sign in once per agent (`cursor-agent` keeps its sign-in per project folder: run it there, type `/mcp list`, choose `specx`, then Login). `/specx setup` is per project: it saves that project's workspace in `.specx/settings.json` (a personal file; keep it out of git). To add SpecX only to one project, or to another agent, see <https://specx.redoxsoft.com/docs/connect#what-is-set-up-where>.
 
 | Command | What it does |
 | --- | --- |
@@ -25,7 +25,7 @@ Always run it with `@latest`: without it, `npx` may reuse an older copy it cache
 ## What it changes
 
 - **Claude Code** and **Codex**: it uses their own commands to add the Redoxsoft plugin marketplace and install the SpecX plugin.
-- **Cursor**: it adds a `specx` entry to `~/.cursor/mcp.json` (keeping your comments and other servers) and copies the SpecX skill to `~/.cursor/skills/specx/`.
+- **Cursor**: it adds a `specx` entry to `~/.cursor/mcp.json` (keeping your comments and other servers) and copies the SpecX skill to `~/.cursor/skills/specx/`. Cursor can also load the SpecX plugin installed in Claude Code, listed as `Specx (plugin)`: sign in to the `specx` entry and, if you like, disable the other.
 - **Antigravity**: it adds a `specx` entry to `~/.gemini/config/mcp_config.json` (keeping your comments and other servers) and copies the SpecX skill to `~/.gemini/config/skills/specx/`.
 - **VS Code / Copilot** (also VS Code Insiders): it adds a `specx` entry with all its tools enabled (`"tools": ["*"]`) to `~/.copilot/mcp-config.json` or `$COPILOT_HOME/mcp-config.json` (keeping your comments and other servers) and copies the SpecX skill to that Copilot home's `skills/specx/`.
 
@@ -47,7 +47,7 @@ A runner lets you start pipelines from the SpecX web app and have them run on yo
    ```bash
    npx specx-cli@latest init
    ```
-   Then open the agent once and sign in to SpecX when it asks. The runner only starts your agent; the agent itself needs SpecX over MCP. Steps 2 to 4 happen in each project you run a runner in.
+   Then open the agent once and sign in to SpecX when it asks (for Cursor, once in each project folder). The runner only starts your agent; the agent itself needs SpecX over MCP. Steps 2 to 4 happen in each project you run a runner in.
 2. **Create a config file**, `.specx/runner.toml` in the project. The commands below offer to create it when it's missing: they ask which agent to use and what it may do. You can also download a starter file from SpecX → Settings → External agents → **Runners**, or write one (see [Configuration](#configuration)).
 3. **In the project, check the agent can use SpecX from there:**
    ```bash

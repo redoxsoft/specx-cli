@@ -72,6 +72,19 @@ test('runner agents: cursor invocation passes the prompt as the last argument', 
   assert.equal(invocation.stdin, null);
 });
 
+test('runner agents: cursor tool events print the call, not the fields next to it', () => {
+  const { printable } = buildInvocation(
+    config({ agent: 'cursor', agentLabel: 'Cursor', commandName: 'cursor-agent' }),
+    'p',
+  );
+  const event = {
+    type: 'tool_call',
+    subtype: 'started',
+    tool_call: { getMcpToolsToolCall: { args: {} }, hookAdditionalContexts: [], toolCallId: 'x', startedAtMs: '1' },
+  };
+  assert.deepEqual(printable(JSON.stringify(event)), ['tool   getMcpTools']);
+});
+
 test('runner agents: custom invocation with {prompt} puts it in args and closes stdin', () => {
   const prompt = 'hello from specx';
   const invocation = buildInvocation(

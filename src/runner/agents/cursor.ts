@@ -44,7 +44,9 @@ export const cursorAgent: BuiltInAgent = {
 
         const lines: string[] = [];
         for (const key of Object.keys(toolCall)) {
-          const name = key.endsWith('ToolCall') ? key.slice(0, -'ToolCall'.length) : key;
+          // The same object also carries fields that aren't calls (toolCallId, startedAtMs, …).
+          if (!key.endsWith('ToolCall')) continue;
+          const name = key.slice(0, -'ToolCall'.length);
           const callVal =
             typeof toolCall[key] === 'object' && toolCall[key] !== null
               ? (toolCall[key] as Record<string, unknown>)

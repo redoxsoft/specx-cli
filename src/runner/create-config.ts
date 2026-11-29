@@ -46,9 +46,36 @@ export async function chooseStarter(
   }
   if (!starter) return null;
   if (ANYTHING_GOES.has(starter.id)) {
-    io.out(`  ${name} can run any command without asking, including in pipelines written by other workspace members.`);
+    const accepted = await io.confirm({
+      message: `${name} will be able to run any command without asking, including in pipelines written by other workspace members. Continue?`,
+      default: false,
+    });
+    if (!accepted) {
+      io.out('  Nothing saved.');
+      return null;
+    }
   }
   return { starter, name };
+}
+
+/** In a git folder, say what to ignore, unless a .gitignore there already lists it. Never edits it. */
+export function printIgnoreHint(ctx: Ctx, io: IO, filePath: string): void {
+  const relative = path.relative(ctx.cwd, filePath).split(path.sep).join('/');
+  if (relative.startsWith('..') || path.isAbsolute(relative)) return;
+  const entry = relative.startsWith('.specx/') ? '.specx/' : relative;
+
+  for (let dir = ctx.cwd; ; dir = path.dirname(dir)) {
+    const ignoreFile = path.join(dir, '.gitignore');
+    if (fs.existsSync(ignoreFile)) {
+      const lines = fs.readFileSync(ignoreFile, 'utf8').split(/\r?\n/);
+      const known = new Set([entry, entry.replace(/\/$/, ''), relative].flatMap((e) => [e, `/${e}`]));
+      if (lines.some((line) => known.has(line.trim()))) return;
+    }
+    if (fs.existsSync(path.join(dir, '.git'))) break;
+    // Not in a git folder: nothing to ignore.
+    if (path.dirname(dir) === dir) return;
+  }
+  io.out(`  It's a personal file: add ${entry} to .gitignore.`);
 }
 
 /** Never replaces a file: `wx` fails if one appeared since we looked. */
@@ -86,7 +113,8 @@ export async function offerToCreateConfig(ctx: Ctx, io: IO, requestedPath: strin
   if (!picked) return 'declined';
 
   writeNewConfig(filePath, picked.starter.toml);
-  io.out(`✓ Saved ${shown} for ${picked.name}. It's a personal file: keep it out of git.`);
+  io.out(`✓ Saved ${shown} for ${picked.name}.`);
+  printIgnoreHint(ctx, io, filePath);
   if (picked.starter.agent === 'custom') {
     io.out('  Put your own command in it, then run this again.');
     return 'edit-first';

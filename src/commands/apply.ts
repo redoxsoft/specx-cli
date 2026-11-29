@@ -1,6 +1,7 @@
 import type { Agent } from '../agents/index.js';
 import type { Ctx } from '../core/context.js';
 import { executePlan, stepLabel, type AgentPlan } from '../core/plan.js';
+import { displayPath } from '../core/platform.js';
 import { findExecutable } from '../core/which.js';
 import { formatCheck, formatCross, type IO } from './io.js';
 
@@ -49,7 +50,7 @@ export async function applyPlans(
       continue;
     }
     const stepResults = await executePlan(ctx, plan, (name) => findExecutable(ctx, name), (step) => {
-      io.out(`${agent.name}: ${stepLabel(step)}…`);
+      io.out(`${agent.name}: ${stepLabel(ctx, step)}…`);
     });
     const backupPaths = stepResults
       .map((r) => r.backupPath)
@@ -105,7 +106,7 @@ export function printResults(ctx: Ctx, results: AgentResult[], io: IO, command: 
   }
   const backups = results.flatMap((r) => r.backupPaths);
   if (backups.length > 0) {
-    io.out(`Backups written to:\n${backups.map((p) => `  ${p}`).join('\n')}`);
+    io.out(`Backups written to:\n${backups.map((p) => `  ${displayPath(ctx, p)}`).join('\n')}`);
   }
 }
 

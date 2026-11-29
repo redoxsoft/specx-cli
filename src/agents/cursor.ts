@@ -11,5 +11,6 @@ export const cursorAgent: Agent = createFileAgent({
   wslServerDirs: (ctx) => [getPath(ctx).join(ctx.homeDir, '.cursor-server')],
   paths: cursorPaths,
   entry: (url) => ({ url }),
-  signInHint: 'Cursor asks you to sign in to SpecX the first time you use it.',
+  signInHint:
+    'Cursor asks you to sign in to SpecX the first time you use it. In cursor-agent: type /mcp list, choose specx, then Login (once in each project folder).',
 });

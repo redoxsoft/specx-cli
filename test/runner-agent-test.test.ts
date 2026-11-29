@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readVerdict } from '../src/runner/agent-test.js';
+import { isCheckProgress, isSignInFailure, readVerdict, signInSteps } from '../src/runner/agent-test.js';
 
 const ECHOED_TEMPLATE = [
   'If the call works, reply with exactly one line: SPECX_OK <number of workspaces it returned>',
@@ -42,4 +42,24 @@ test('runner agent-test: the echoed template line is not a failure reason', () =
 test('runner agent-test: no marker', () => {
   assert.deepEqual(readVerdict(''), { kind: 'unknown' });
   assert.deepEqual(readVerdict('the agent printed a summary and stopped'), { kind: 'unknown' });
+});
+
+test('runner agent-test: sign-in failures are told apart from other failures', () => {
+  for (const reason of ['SpecX MCP needs sign-in', 'not signed in', 'needsAuth', 'requires authentication', 'HTTP 401', 'please log in']) {
+    assert.equal(isSignInFailure(reason), true, reason);
+  }
+  for (const reason of ['no SpecX tools available', 'MCP tool call requires approval', 'permission prompt', 'connection refused', 'author field missing']) {
+    assert.equal(isSignInFailure(reason), false, reason);
+  }
+  assert.deepEqual(signInSteps('codex', 'Codex', '~/p'), ['Run: codex mcp login specx']);
+  assert.match(signInSteps('cursor', 'Cursor', '~/p').join('\n'), /^Run cursor-agent in ~\/p\nType \/mcp list, /);
+});
+
+test('runner agent-test: the marker and the agent\'s own "done" are not shown as progress', () => {
+  for (const line of ['agent  SPECX_FAIL no tools', 'agent  SPECX_OK 3', 'SPECX_OK 3', 'done   success']) {
+    assert.equal(isCheckProgress(line), false, line);
+  }
+  for (const line of ['agent  Looking for SpecX', 'tool   specx · workspace_list', 'error  failed']) {
+    assert.equal(isCheckProgress(line), true, line);
+  }
 });
