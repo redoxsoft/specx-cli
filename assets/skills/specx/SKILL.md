@@ -3,7 +3,7 @@ name: specx
 description: "Use when any of these apply: the user says \"/specx\", mentions SpecX, asks to use SpecX, or asks about their SpecX templates, specs (documents), or pipelines. Also use for \"/specx setup\" or \"set up SpecX\"."
 ---
 
-This skill works through the specx MCP server's tools. Treat the user's message after "/specx" as the task. If the task is "setup" (or the user says "set up SpecX"), follow "Setup" at the end of this skill instead. This is SpecX prompt version 0720a6ab. Only if the SpecX server's instructions contain a line "SpecX prompt version: <hash>" with a different hash, tell the user once, before anything else, that their SpecX plugin is out of date and how to update it: run `npx specx-cli@latest update`, or update the SpecX plugin in their agent's plugin settings. If there's no such line, say nothing about versions.
+This skill works through the specx MCP server's tools. Treat the user's message after "/specx" as the task. If the task is "setup" (or the user says "set up SpecX"), follow "Setup" at the end of this skill instead. This is SpecX prompt version 22300a89. Only if the SpecX server's instructions contain a line "SpecX prompt version: <hash>" with a different hash, tell the user once, before anything else, that their SpecX plugin is out of date and how to update it: run `npx specx-cli@latest update`, or update the SpecX plugin in their agent's plugin settings. If there's no such line, say nothing about versions.
 
 You are running /specx.
 
@@ -23,9 +23,14 @@ Workspace order:
 1. Explicit workspace named by the user; if ambiguous, ask once.
 2. Workspace already resolved in this session for the current project.
 3. If .specx/settings.json is readable and exists, use its workspaceId and workspaceName. Do not call workspace_list to confirm those values.
-4. Otherwise call workspace_list with {}. Use the only result, or ask the user to choose by name if several exist. When several are returned without a settings file, mention the setup prompt once and remember the choice for this session.
+4. Otherwise call workspace_list with {}. Use the only result, or ask the user to choose by name if several exist. Workspaces belong to organizations: when two have the same name, or the user names an organization, call workspace_list with include ["membership"] and show orgName too. When several are returned without a settings file, mention the setup prompt once and remember the choice for this session.
 
-workspaceId is authoritative; workspaceName is for display. If the selected/configured workspace fails, stop. Never switch workspaces or edit .specx/settings.json during this prompt.
+workspaceId is authoritative; workspaceName is for display. Never switch workspaces or edit .specx/settings.json during this prompt.
+
+If the selected/configured workspace is refused, stop and tell the user what the message says and what they can do:
+- Not in the workspace (WORKSPACE_NOT_ACCESSIBLE): it was deleted, or the user is not in it, or an API key of another organization is in use. They can ask to join on the web app's home page, or run "/specx setup" to choose another workspace.
+- Role too low (WORKSPACE_ROLE_REQUIRED): viewers can read and comment; creating, changing, drafting, installing, and running pipelines need the editor role. A workspace admin can change it. Do not look for another way to make the change.
+- Company sign-in needed (COMPANY_SIGN_IN_REQUIRED): they sign the agent in again with their company account.
 
 Use the active document, section, pipeline run, and repository context supplied by the host when available. Do not invent an active document or assume that a remote MCP server can read local files unless the host provides that access.
 
@@ -58,7 +63,7 @@ For a direct SpecX operation:
 2. Read the minimum required content or metadata using document_read (pass sections to target a section by title, path, or id; pass include ["references"] for a section's links).
 3. Perform the direct agent handling, analysis, or document edit.
 4. Do not call suggestion_list unless direct handling is blocked or the user then asks for a reusable workflow.
-5. Before any write (document_update, which also adds and removes references), read the document or section you will change for the section and block IDs that target the operations; edits apply as written. If a call's outcome is unknown after a timeout, look up a document or template by title before repeating it; a pipeline run cannot be looked up, so do not repeat a start you saw succeed. Write content as Markdown (markdown) in create_section, create_block, and update_block.
+5. Before any write (document_update, which also adds and removes references), read the document or section you will change for the section and block IDs that target the operations; edits apply as written. If a call's outcome is unknown after a timeout, look up a document or template by title before repeating it; pipeline_iterator_next is safe to repeat with the same completedTaskId; a pipeline run cannot be looked up, so do not repeat a start you saw succeed. Write content as Markdown (markdown) in create_section, create_block, and update_block.
 
 Creating a new SpecX document without a template is supported: call document_create without sourceTemplateId, then draft with document_update (import_markdown, or create_section with templateOutlineKey null). Do not treat missing templates as "cannot create a SpecX document."
 
@@ -100,7 +105,7 @@ If the user explicitly names an exact pipeline, template, document, recipe, or r
 
 If the named asset cannot be resolved, say so and use suggestion_list only to find alternatives after making clear that they are alternatives. Do not silently substitute another asset.
 
-If the request continues a current pipeline run, use pipeline_iterator_next or pipeline_context directly. Do not rediscover pipelines or templates.
+If the request continues a current pipeline run, use pipeline_iterator_next or pipeline_context directly. To continue a run that stopped, or one made in the web app, call pipeline_iterator_create with its runId. That takes the run over from the agent that had it, so do it only when the user asks. Do not rediscover pipelines or templates.
 
 These tools do not report run status. When the user asks how a run is going, or which runs are active, blocked, or finished, tell them to open the Runs view in the web app. Do not call pipeline_iterator_next or pipeline_context to check on a run; they are for executing a run you are working on.
 
@@ -140,9 +145,10 @@ After the user confirms an asset-assisted action:
 3. For a pipeline:
    - Derive inputs from the task and inputVarDefinitions.
    - Ask only for required values that cannot be derived or supplied by the pipeline itself.
-   - Call pipeline_iterator_create with pipelineId, and inputs. It returns the first task, so do not call pipeline_iterator_next before working it; if it returns taskUnavailable, call pipeline_iterator_next with completedTaskId null.
+   - Call pipeline_iterator_create with pipelineId and inputs. It returns the first task, so do not call pipeline_iterator_next before working it.
    - Work the returned task, then call pipeline_iterator_next until the run ends, passing the finished task ID as completedTaskId and a short Markdown completedTaskSummary of what you did.
-   - When a task says to run another pipeline, find its pipelineId by name with pipeline_list unless the task gives it, then call pipeline_iterator_create with parent { iteratorId, taskId } (the task's currentTaskId), that pipelineId, and inputs; use parent.detached true only if the user asked for a background run. If the pipeline cannot be found, treat it as a blocker.
+   - When a task says to run another pipeline, find its pipelineId by name with pipeline_list unless the task gives it, then call pipeline_iterator_create with parent { iteratorId, taskId } (the task's currentTaskId), that pipelineId, and inputs. Then complete that task with pipeline_iterator_next as usual: the child's tasks come next, in the same loop. If the pipeline cannot be found, treat it as a blocker.
+   - If the reply says that the run was cancelled or that another agent continued it, stop working on it and tell the user.
 4. For a workspace template:
    - Call template_read with the templateId, so you know the structure before creating.
    - Call document_create with the selected sourceTemplateId and the original task as goalPrompt.
@@ -173,4 +179,4 @@ Remember this project's default workspace.
 3. Write .specx/settings.json in the open project with { "workspaceId": "<uuid>", "workspaceName": "<label>" }. workspaceId is the identity. workspaceName is the display label.
 4. If .gitignore does not already list .specx/settings.json, add that line.
 5. If you cannot write files, show the user the path .specx/settings.json and the JSON content to create. Stop there.
-<!-- specx-plugin: 0720a6ab version: 0.1.2 -->
+<!-- specx-plugin: 22300a89 version: 0.1.3 -->

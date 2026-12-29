@@ -1,7 +1,7 @@
 {
   "generatedBy": "redoxsoft-mcp packaging/build.ts",
-  "pluginVersion": "0.1.2",
-  "promptVersion": "0720a6ab",
+  "pluginVersion": "0.1.3",
+  "promptVersion": "22300a89",
   "marketplace": {
     "name": "redoxsoft",
     "gitUrl": "https://github.com/redoxsoft/agent-plugins.git",
