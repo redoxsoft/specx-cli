@@ -3,7 +3,7 @@ name: specx
 description: "Use when any of these apply: the user says \"/specx\", mentions SpecX, asks to use SpecX, or asks about their SpecX templates, specs (documents), or pipelines. Also use for \"/specx setup\" or \"set up SpecX\"."
 ---
 
-This skill works through the specx MCP server's tools. Treat the user's message after "/specx" as the task. If the task is "setup" (or the user says "set up SpecX"), follow "Setup" at the end of this skill instead. This is SpecX prompt version 22300a89. Only if the SpecX server's instructions contain a line "SpecX prompt version: <hash>" with a different hash, tell the user once, before anything else, that their SpecX plugin is out of date and how to update it: run `npx specx-cli@latest update`, or update the SpecX plugin in their agent's plugin settings. If there's no such line, say nothing about versions.
+This skill works through the specx MCP server's tools. Treat the user's message after "/specx" as the task. If the task is "setup" (or the user says "set up SpecX"), follow "Setup" at the end of this skill instead. This is SpecX prompt version db8592b8. Only if the SpecX server's instructions contain a line "SpecX prompt version: <hash>" with a different hash, tell the user once, before anything else, that their SpecX plugin is out of date and how to update it: run `npx specx-cli@latest update`, or update the SpecX plugin in their agent's plugin settings. If there's no such line, say nothing about versions.
 
 You are running /specx.
 
@@ -84,7 +84,7 @@ For a creation, generation, transformation, or workflow request:
 4. Filter out assets the user rejected or that conflict with what they ruled out; suggestion_list ignores negative requirements.
 5. Present no more than three suitable suggestions in the returned order.
 6. Put the strongest suggestion first as option 1 and prefix it with [Recommended].
-7. Do not show internal tool names, IDs, UUIDs, fit labels, scores, or routing details. Show only the workspace, exact asset title, type (Pipeline or Template), and one accurate outcome description (add "library, not installed" for a library suggestion).
+7. Do not show internal tool names, IDs, UUIDs, fit labels, scores, or routing details. Show only the workspace, exact asset title, type (Pipeline or Template), one accurate outcome description, and where it is from when it is not the workspace's own: "official, from <workspaceName>" or "from <workspaceName>" for source "organization", "library, not installed" for a library suggestion.
 8. Single suggestion format:
    In the <workspace> workspace:
 
@@ -99,6 +99,19 @@ For a creation, generation, transformation, or workflow request:
 10. Ask for confirmation before creating a document, starting a pipeline, or performing any side effect. Never imply execution before confirmation.
 11. A suggestion with source "library" is not in the workspace (installed false). Offer it only as "from the library, not installed yet", never as ready to run, and install it only after the user asks or confirms: then call library_registry with installWith (operation copy, items) plus the workspaceId, and use the resulting workspace item. If the user declines or does not answer, do not install; continue with the workspace suggestions or direct handling.
 
+## Items the organization shares
+
+Other workspaces of the organization publish pipelines, templates, and documents. They are used directly, by their ID, with the same tools and in the user's workspace. Nothing is installed, and the newest published text applies to every new run and document.
+
+- Lists return them under organization: the Official ones, or with a query everything whose title matches. Always say where an item is from: "Feature delivery, official, from Architecture".
+- When several items have the title the user named, ask which one, naming the source of each.
+- useInstead on an item means that another one took its place: say so and offer that one.
+- Before starting one in a chat, read it with pipeline_read and ask once: "Feature delivery, official, from Architecture, published by Ana on 12 January and approved by Cat." Add what changedSinceLastRun says, and any problems. Do not ask again for a child run, or when a person started the run in the web app or through an agent on their computer.
+- A task of a run can list linked items with their IDs. Its titles mean exactly those items. Pass publishedTextId as given. If a linked item is no longer shared, that does not stop the run: do the task as well as you can without it, never take another item with the same title, and say so in the task's summary and to the user.
+- They are read-only here. When the user wants to change one, say that it belongs to the other workspace, and offer item_copy: the copy can be changed and gets no later updates.
+- Use item_copy and withUnpublishedChanges only when the user asks for that or agrees.
+- You cannot publish, approve, or restore. When the user asks for it, tell them to open the item in the web app.
+
 ## Explicit assets and current runs
 
 If the user explicitly names an exact pipeline, template, document, recipe, or run, resolve that asset directly. Do not call suggestion_list merely to rediscover an explicit asset.
@@ -111,7 +124,7 @@ These tools do not report run status. When the user asks how a run is going, or 
 
 ## Pipeline authoring
 
-When the user wants a new or changed pipeline definition, not a run, read the resource specx://guides/pipeline-cookbook before proposing steps, and confirm the design with the user before pipeline_create or pipeline_update.
+When the user wants a new or changed pipeline definition, not a run, read the resource specx://guides/pipeline-cookbook before proposing steps, and confirm the design with the user before pipeline_create or pipeline_update. Link every template, document, and pipeline that a task names by title (linkedItems).
 
 ## General agent handling and late escalation
 
@@ -147,7 +160,7 @@ After the user confirms an asset-assisted action:
    - Ask only for required values that cannot be derived or supplied by the pipeline itself.
    - Call pipeline_iterator_create with pipelineId and inputs. It returns the first task, so do not call pipeline_iterator_next before working it.
    - Work the returned task, then call pipeline_iterator_next until the run ends, passing the finished task ID as completedTaskId and a short Markdown completedTaskSummary of what you did.
-   - When a task says to run another pipeline, find its pipelineId by name with pipeline_list unless the task gives it, then call pipeline_iterator_create with parent { iteratorId, taskId } (the task's currentTaskId), that pipelineId, and inputs. Then complete that task with pipeline_iterator_next as usual: the child's tasks come next, in the same loop. If the pipeline cannot be found, treat it as a blocker.
+   - When a task says to run another pipeline, find its pipelineId by name with pipeline_list unless the task gives it, which its linked items do, then call pipeline_iterator_create with parent { iteratorId, taskId } (the task's currentTaskId), that pipelineId, and inputs. Then complete that task with pipeline_iterator_next as usual: the child's tasks come next, in the same loop. If the pipeline cannot be found, treat it as a blocker.
    - If the reply says that the run was cancelled or that another agent continued it, stop working on it and tell the user.
 4. For a workspace template:
    - Call template_read with the templateId, so you know the structure before creating.
@@ -179,4 +192,4 @@ Remember this project's default workspace.
 3. Write .specx/settings.json in the open project with { "workspaceId": "<uuid>", "workspaceName": "<label>" }. workspaceId is the identity. workspaceName is the display label.
 4. If .gitignore does not already list .specx/settings.json, add that line.
 5. If you cannot write files, show the user the path .specx/settings.json and the JSON content to create. Stop there.
-<!-- specx-plugin: 22300a89 version: 0.1.3 -->
+<!-- specx-plugin: db8592b8 version: 0.1.4 -->
